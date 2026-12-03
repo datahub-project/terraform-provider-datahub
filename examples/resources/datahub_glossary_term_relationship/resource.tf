@@ -38,3 +38,12 @@ resource "datahub_glossary_term_relationship" "pii_has_email" {
   relationship_type = "hasA"
   related_term_urn  = datahub_glossary_term.email_address.urn
 }
+
+# Email Address is associated with Sensitive Data without inheriting from or
+# containing it -- the relationship `related_terms` writes in a business
+# glossary YAML file. DataHub Cloud only.
+resource "datahub_glossary_term_relationship" "email_related_to_sensitive" {
+  term_urn          = datahub_glossary_term.email_address.urn
+  relationship_type = "isRelatedTo"
+  related_term_urn  = datahub_glossary_term.sensitive_data.urn
+}

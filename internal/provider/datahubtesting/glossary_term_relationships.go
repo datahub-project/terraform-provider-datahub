@@ -107,6 +107,111 @@ func GlossaryTermRelationshipSteps(sourceID, relatedID string) []resource.TestSt
 	}
 }
 
+// glossaryTermRelationshipCloudConfig renders one source term related to the
+// same target by every Cloud-only type at once. All five land in different
+// lists of the one glossaryRelatedTerms aspect, so this checks both that each
+// type reads back from its own field and that edges of different types on one
+// source term do not clobber each other.
+func glossaryTermRelationshipCloudConfig(sourceID, relatedID string) string {
+	cfg := providerBlock + fmt.Sprintf(`
+resource "datahub_glossary_term" "source" {
+  term_id = %q
+  name    = "Customer"
+}
+
+resource "datahub_glossary_term" "related" {
+  term_id = %q
+  name    = "Client"
+}
+`, sourceID, relatedID)
+	for _, relType := range cloudOnlyRelationshipTypes() {
+		cfg += fmt.Sprintf(`
+resource "datahub_glossary_term_relationship" %q {
+  term_urn          = datahub_glossary_term.source.urn
+  relationship_type = %q
+  related_term_urn  = datahub_glossary_term.related.urn
+}
+`, relType, relType)
+	}
+	return cfg
+}
+
+func cloudOnlyRelationshipTypes() []string {
+	var out []string
+	for _, t := range datahub.TermRelationshipTypes() {
+		if datahub.IsCloudOnlyTermRelationshipType(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// GlossaryTermRelationshipCloudTypesSteps covers the relationship types
+// DataHub Cloud adds: create all five on one source term, a clean re-plan
+// (which fails if Read cannot find an edge in its aspect list), and import of
+// isRelatedTo by composite ID -- the path for adopting edges written by
+// business glossary YAML ingestion.
+func GlossaryTermRelationshipCloudTypesSteps(sourceID, relatedID string) []resource.TestStep {
+	sourceURN := "urn:li:glossaryTerm:" + sourceID
+	relatedURN := "urn:li:glossaryTerm:" + relatedID
+	cfg := glossaryTermRelationshipCloudConfig(sourceID, relatedID)
+
+	var checks []statecheck.StateCheck
+	for _, relType := range cloudOnlyRelationshipTypes() {
+		addr := "datahub_glossary_term_relationship." + relType
+		checks = append(checks,
+			statecheck.ExpectKnownValue(addr, tfjsonpath.New("relationship_type"), knownvalue.StringExact(relType)),
+			statecheck.ExpectKnownValue(addr, tfjsonpath.New("id"), knownvalue.StringExact(sourceURN+"|"+relType+"|"+relatedURN)),
+		)
+	}
+
+	return []resource.TestStep{
+		{
+			Config:            cfg,
+			ConfigStateChecks: checks,
+		},
+		{
+			Config:   cfg,
+			PlanOnly: true,
+		},
+		{
+			ResourceName:      "datahub_glossary_term_relationship." + datahub.TermRelationshipIsRelatedTo,
+			ImportState:       true,
+			ImportStateVerify: true,
+		},
+	}
+}
+
+// GlossaryTermRelationshipCloudTypeUnsupportedSteps asserts that a Cloud-only
+// relationship type applied against open-source DataHub fails with the
+// provider's explanation rather than a raw enum-coercion error.
+func GlossaryTermRelationshipCloudTypeUnsupportedSteps(sourceID, relatedID string) []resource.TestStep {
+	cfg := providerBlock + fmt.Sprintf(`
+resource "datahub_glossary_term" "source" {
+  term_id = %q
+  name    = "Customer"
+}
+
+resource "datahub_glossary_term" "related" {
+  term_id = %q
+  name    = "Client"
+}
+
+resource "datahub_glossary_term_relationship" "test" {
+  term_urn          = datahub_glossary_term.source.urn
+  relationship_type = "isRelatedTo"
+  related_term_urn  = datahub_glossary_term.related.urn
+}
+`, sourceID, relatedID)
+
+	return []resource.TestStep{
+		{
+			Config:      cfg,
+			ExpectError: regexp.MustCompile(`does\s+not\s+support\s+relationship_type\s+"isRelatedTo"`),
+		},
+	}
+}
+
 // GlossaryTermRelationshipFromVariableSteps drives relationship_type from an
 // input variable rather than a literal, per the design doc's "one non-literal
 // input per resource" rule: a variable-fed attribute is unknown during the
