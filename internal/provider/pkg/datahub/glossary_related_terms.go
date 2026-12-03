@@ -14,20 +14,87 @@ import (
 )
 
 // Term relationship types accepted by the addRelatedTerms/removeRelatedTerms
-// mutations, verbatim from the GraphQL TermRelationshipType enum. The
-// glossaryRelatedTerms aspect carries two further lists (values, relatedTerms)
-// that have no GraphQL write path, so they are deliberately not exposed here.
+// mutations, verbatim from the GraphQL TermRelationshipType enum.
+//
+// isA and hasA exist on every DataHub instance. The rest are added to the enum
+// by DataHub Cloud (they are absent from open-source DataHub), and an instance
+// without them rejects the value during enum coercion, before the resolver
+// runs. See UnsupportedRelationshipTypeError.
 const (
-	TermRelationshipIsA  = "isA"
-	TermRelationshipHasA = "hasA"
+	TermRelationshipIsA          = "isA"
+	TermRelationshipHasA         = "hasA"
+	TermRelationshipIsRelatedTo  = "isRelatedTo"
+	TermRelationshipSynonymOf    = "synonymOf"
+	TermRelationshipAntonymOf    = "antonymOf"
+	TermRelationshipTranslatesTo = "translatesTo"
+	TermRelationshipHasValue     = "hasValue"
 )
 
 const glossaryTermURNPrefix = "urn:li:glossaryTerm:"
 
 // TermRelationshipTypes returns the relationship types the client accepts
-// (for validator and error messages).
+// (for validator and error messages), core types first.
 func TermRelationshipTypes() []string {
-	return []string{TermRelationshipIsA, TermRelationshipHasA}
+	return []string{
+		TermRelationshipIsA,
+		TermRelationshipHasA,
+		TermRelationshipIsRelatedTo,
+		TermRelationshipSynonymOf,
+		TermRelationshipAntonymOf,
+		TermRelationshipTranslatesTo,
+		TermRelationshipHasValue,
+	}
+}
+
+// IsCloudOnlyTermRelationshipType reports whether a relationship type exists
+// only in DataHub Cloud's TermRelationshipType enum.
+func IsCloudOnlyTermRelationshipType(relationshipType string) bool {
+	return relationshipType != TermRelationshipIsA && relationshipType != TermRelationshipHasA && isTermRelationshipType(relationshipType)
+}
+
+func isTermRelationshipType(relationshipType string) bool {
+	for _, t := range TermRelationshipTypes() {
+		if t == relationshipType {
+			return true
+		}
+	}
+	return false
+}
+
+// UnsupportedRelationshipTypeError is returned when the instance's
+// TermRelationshipType enum has no such value: open-source DataHub, or a Cloud
+// release older than the type. Like UnsupportedFieldError it is reached by
+// reading what the server said, never by comparing versions, and it keeps the
+// server's message verbatim.
+type UnsupportedRelationshipTypeError struct {
+	RelationshipType string
+	Message          string
+}
+
+func (e *UnsupportedRelationshipTypeError) Error() string {
+	return fmt.Sprintf(
+		"the DataHub instance does not support relationship_type %q. Only isA and hasA are "+
+			"available on every instance; the other types require DataHub Cloud, on a release "+
+			"recent enough to include them. The server said: %s",
+		e.RelationshipType, e.Message,
+	)
+}
+
+func (e *UnsupportedRelationshipTypeError) Unwrap() error { return ErrFieldUnsupportedByInstance }
+
+// unsupportedRelationshipType translates an enum-coercion rejection of a
+// Cloud-only relationship type. It matches only a message that names the enum
+// or the value we sent: graphql-java's exact phrasing for a bad enum value
+// varies by error class, and naming the value is the part safe to rely on
+// (see unsupportedInputField for the same reasoning about field names).
+func unsupportedRelationshipType(msg, relationshipType string) error {
+	if !IsCloudOnlyTermRelationshipType(relationshipType) {
+		return nil
+	}
+	if strings.Contains(msg, "TermRelationshipType") || strings.Contains(msg, relationshipType) {
+		return &UnsupportedRelationshipTypeError{RelationshipType: relationshipType, Message: msg}
+	}
+	return nil
 }
 
 func validateTermRelationshipInput(termURN, relationshipType, relatedTermURN string) error {
@@ -43,7 +110,7 @@ func validateTermRelationshipInput(termURN, relationshipType, relatedTermURN str
 	if termURN == relatedTermURN {
 		return errors.New("a glossary term cannot be related to itself")
 	}
-	if relationshipType != TermRelationshipIsA && relationshipType != TermRelationshipHasA {
+	if !isTermRelationshipType(relationshipType) {
 		return fmt.Errorf("relationshipType %q is not valid; expected one of: %s", relationshipType, strings.Join(TermRelationshipTypes(), ", "))
 	}
 	return nil
@@ -87,7 +154,11 @@ mutation ` + mutationName + `($input: RelatedTermsInput!) {
 		return err
 	}
 	if len(gqlResp.Errors) > 0 {
-		return fmt.Errorf("DataHub API error: %s", gqlResp.Errors[0].Message)
+		msg := gqlResp.Errors[0].Message
+		if err := unsupportedRelationshipType(msg, relationshipType); err != nil {
+			return err
+		}
+		return fmt.Errorf("DataHub API error: %s", msg)
 	}
 	return nil
 }
@@ -145,10 +216,38 @@ func (c *Client) RemoveRelatedTerm(ctx context.Context, termURN, relationshipTyp
 }
 
 // RelatedTerms is the read-shape of a glossary term's glossaryRelatedTerms
-// aspect, restricted to the two lists the GraphQL mutations can write.
+// aspect: one list per relationship type, each holding the related terms the
+// mutations wrote for that type. The aspect's field names do not match the
+// enum values (isA is stored in isRelatedTerms, isRelatedTo in relatedTerms,
+// hasValue in values), which is why the mapping lives here and nowhere else.
 type RelatedTerms struct {
-	IsA  []string // terms this term inherits from ("Inherits" in the UI)
-	HasA []string // terms this term contains ("Contains" in the UI)
+	IsA          []string // isRelatedTerms: terms this term inherits from ("Inherits" in the UI)
+	HasA         []string // hasRelatedTerms: terms this term contains ("Contains" in the UI)
+	IsRelatedTo  []string // relatedTerms: general association
+	SynonymOf    []string // synonymOf
+	AntonymOf    []string // antonymOf
+	TranslatesTo []string // translatesTo
+	HasValue     []string // values: fixed values of an enumeration-like term
+}
+
+func (r *RelatedTerms) list(relationshipType string) []string {
+	switch relationshipType {
+	case TermRelationshipIsA:
+		return r.IsA
+	case TermRelationshipHasA:
+		return r.HasA
+	case TermRelationshipIsRelatedTo:
+		return r.IsRelatedTo
+	case TermRelationshipSynonymOf:
+		return r.SynonymOf
+	case TermRelationshipAntonymOf:
+		return r.AntonymOf
+	case TermRelationshipTranslatesTo:
+		return r.TranslatesTo
+	case TermRelationshipHasValue:
+		return r.HasValue
+	}
+	return nil
 }
 
 // Has reports whether the given edge is present.
@@ -156,11 +255,7 @@ func (r *RelatedTerms) Has(relationshipType, relatedTermURN string) bool {
 	if r == nil {
 		return false
 	}
-	list := r.IsA
-	if relationshipType == TermRelationshipHasA {
-		list = r.HasA
-	}
-	for _, u := range list {
+	for _, u := range r.list(relationshipType) {
 		if u == relatedTermURN {
 			return true
 		}
@@ -170,13 +265,19 @@ func (r *RelatedTerms) Has(relationshipType, relatedTermURN string) bool {
 
 // glossaryRelatedTermsEntity is the OpenAPI v3 response shape for
 // GET /openapi/v3/entity/glossaryterm/{urn}, restricted to the
-// glossaryRelatedTerms aspect.
+// glossaryRelatedTerms aspect. Lists an instance does not have are simply
+// absent from the JSON, so decoding them is safe on open-source DataHub.
 type glossaryRelatedTermsEntity struct {
 	URN          string `json:"urn"`
 	RelatedTerms *struct {
 		Value struct {
 			IsRelatedTerms  []string `json:"isRelatedTerms"`
 			HasRelatedTerms []string `json:"hasRelatedTerms"`
+			RelatedTerms    []string `json:"relatedTerms"`
+			SynonymOf       []string `json:"synonymOf"`
+			AntonymOf       []string `json:"antonymOf"`
+			TranslatesTo    []string `json:"translatesTo"`
+			Values          []string `json:"values"`
 		} `json:"value"`
 	} `json:"glossaryRelatedTerms,omitempty"`
 }
@@ -220,8 +321,14 @@ func (c *Client) GetRelatedTerms(ctx context.Context, termURN string) (*RelatedT
 
 	out := &RelatedTerms{}
 	if entity.RelatedTerms != nil {
-		out.IsA = entity.RelatedTerms.Value.IsRelatedTerms
-		out.HasA = entity.RelatedTerms.Value.HasRelatedTerms
+		v := entity.RelatedTerms.Value
+		out.IsA = v.IsRelatedTerms
+		out.HasA = v.HasRelatedTerms
+		out.IsRelatedTo = v.RelatedTerms
+		out.SynonymOf = v.SynonymOf
+		out.AntonymOf = v.AntonymOf
+		out.TranslatesTo = v.TranslatesTo
+		out.HasValue = v.Values
 	}
 	return out, nil
 }

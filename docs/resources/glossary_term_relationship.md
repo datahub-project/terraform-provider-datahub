@@ -4,9 +4,14 @@ page_title: "datahub_glossary_term_relationship Resource - datahub"
 subcategory: ""
 description: |-
   DataHub ✅ | DataHub Cloud ✅
-  Manages a single typed relationship edge between two glossary terms: term_urn inherits from (isA) or contains (hasA) related_term_urn.
+  Manages a single typed relationship edge between two glossary terms: for example, term_urn inherits from (isA), contains (hasA) or is related to (isRelatedTo) related_term_urn.
+  Relationship types
+  On every DataHub instance: isA (term_urn inherits from related_term_urn; "Inherits" in the UI) and hasA (term_urn contains related_term_urn; "Contains" in the UI).
+  On DataHub Cloud only: isRelatedTo (a general association, neither inheritance nor containment), synonymOf, antonymOf, translatesTo (related_term_urn is a translation of term_urn) and hasValue (related_term_urn is one fixed value of term_urn, for example a color term with the value Red).
+  The Cloud-only types were added to this resource in provider v0.31.0. Against open-source DataHub, or a DataHub Cloud release that predates them, configuring one fails at apply with a clear error. isA and hasA work everywhere, so upgrading the provider changes nothing for configurations that use only those.
+  When moving a business glossary YAML file to Terraform, its inherits, contains, related_terms and values keys correspond to isA, hasA, isRelatedTo and hasValue. They are stored in the same aspect lists, so existing edges written by YAML ingestion can be brought under Terraform with import.
   Following the HashiCorp idiom (as datahub_corp_group_member does for group membership), each relationship is its own resource rather than a list on datahub_glossary_term. Relationships added outside Terraform are left untouched: this resource owns only its single edge.
-  The edge is directional and stored one-sided, on term_urn's glossaryRelatedTerms aspect -- DataHub writes no inverse edge on related_term_urn. In the DataHub UI, related_term_urn appears under term_urn's Inherits (isA) or Contains (hasA) section, and term_urn appears under related_term_urn's Inherited by or Contained by section (a reverse graph lookup, not a second edge).
+  The edge is directional and stored one-sided, on term_urn's glossaryRelatedTerms aspect -- DataHub writes no inverse edge on related_term_urn, even for synonymOf and antonymOf, which the UI displays in both directions. In the DataHub UI, related_term_urn appears under term_urn's Inherits (isA) or Contains (hasA) section, and term_urn appears under related_term_urn's Inherited by or Contained by section (a reverse graph lookup, not a second edge). Declare one resource per edge you want stored; do not declare the reverse of a synonym as well.
   Unlike most DataHub references, related terms are validated referentially at write time: both terms must already exist or DataHub rejects the edge.
   References
   Prefer expression inputs so Terraform orders operations correctly: set term_urn and related_term_urn to datahub_glossary_term.<name>.urn. Raw URN strings work for terms managed outside Terraform, but then you are responsible for the terms existing before the apply.
@@ -16,11 +21,21 @@ description: |-
 
 **DataHub ✅ | DataHub Cloud ✅**
 
-Manages a single typed relationship edge between two glossary terms: `term_urn` *inherits from* (`isA`) or *contains* (`hasA`) `related_term_urn`.
+Manages a single typed relationship edge between two glossary terms: for example, `term_urn` *inherits from* (`isA`), *contains* (`hasA`) or *is related to* (`isRelatedTo`) `related_term_urn`.
+
+## Relationship types
+
+On every DataHub instance: `isA` (`term_urn` inherits from `related_term_urn`; "Inherits" in the UI) and `hasA` (`term_urn` contains `related_term_urn`; "Contains" in the UI).
+
+On DataHub Cloud only: `isRelatedTo` (a general association, neither inheritance nor containment), `synonymOf`, `antonymOf`, `translatesTo` (`related_term_urn` is a translation of `term_urn`) and `hasValue` (`related_term_urn` is one fixed value of `term_urn`, for example a color term with the value Red).
+
+The Cloud-only types were added to this resource in provider v0.31.0. Against open-source DataHub, or a DataHub Cloud release that predates them, configuring one fails at apply with a clear error. `isA` and `hasA` work everywhere, so upgrading the provider changes nothing for configurations that use only those.
+
+When moving a business glossary YAML file to Terraform, its `inherits`, `contains`, `related_terms` and `values` keys correspond to `isA`, `hasA`, `isRelatedTo` and `hasValue`. They are stored in the same aspect lists, so existing edges written by YAML ingestion can be brought under Terraform with `import`.
 
 Following the HashiCorp idiom (as `datahub_corp_group_member` does for group membership), each relationship is its own resource rather than a list on `datahub_glossary_term`. Relationships added outside Terraform are left untouched: this resource owns only its single edge.
 
-The edge is directional and stored one-sided, on `term_urn`'s `glossaryRelatedTerms` aspect -- DataHub writes no inverse edge on `related_term_urn`. In the DataHub UI, `related_term_urn` appears under `term_urn`'s **Inherits** (`isA`) or **Contains** (`hasA`) section, and `term_urn` appears under `related_term_urn`'s **Inherited by** or **Contained by** section (a reverse graph lookup, not a second edge).
+The edge is directional and stored one-sided, on `term_urn`'s `glossaryRelatedTerms` aspect -- DataHub writes no inverse edge on `related_term_urn`, even for `synonymOf` and `antonymOf`, which the UI displays in both directions. In the DataHub UI, `related_term_urn` appears under `term_urn`'s **Inherits** (`isA`) or **Contains** (`hasA`) section, and `term_urn` appears under `related_term_urn`'s **Inherited by** or **Contained by** section (a reverse graph lookup, not a second edge). Declare one resource per edge you want stored; do not declare the reverse of a synonym as well.
 
 Unlike most DataHub references, related terms are validated referentially at write time: both terms must already exist or DataHub rejects the edge.
 
@@ -71,6 +86,15 @@ resource "datahub_glossary_term_relationship" "pii_has_email" {
   relationship_type = "hasA"
   related_term_urn  = datahub_glossary_term.email_address.urn
 }
+
+# Email Address is associated with Sensitive Data without inheriting from or
+# containing it -- the relationship `related_terms` writes in a business
+# glossary YAML file. DataHub Cloud only.
+resource "datahub_glossary_term_relationship" "email_related_to_sensitive" {
+  term_urn          = datahub_glossary_term.email_address.urn
+  relationship_type = "isRelatedTo"
+  related_term_urn  = datahub_glossary_term.sensitive_data.urn
+}
 ```
 
 <!-- schema generated by tfplugindocs -->
@@ -78,9 +102,9 @@ resource "datahub_glossary_term_relationship" "pii_has_email" {
 
 ### Required
 
-- `related_term_urn` (String) URN of the related glossary term -- the term being inherited from (`isA`) or contained (`hasA`). Changing this forces a new resource.
-- `relationship_type` (String) The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` (the source term inherits from the related term; "Inherits" in the UI) or `hasA` (the source term contains the related term; "Contains" in the UI). Changing this forces a new resource.
-- `term_urn` (String) URN of the source glossary term -- the term that inherits from or contains the related term. The edge is stored on this term. Changing this forces a new resource.
+- `related_term_urn` (String) URN of the related glossary term -- for example, the term being inherited from (`isA`), contained (`hasA`) or associated with (`isRelatedTo`). Changing this forces a new resource.
+- `relationship_type` (String) The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` (the source term inherits from the related term; "Inherits" in the UI) or `hasA` (the source term contains the related term; "Contains" in the UI) on every instance, plus `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` and `hasValue` on DataHub Cloud (added in provider v0.31.0; see **Relationship types** above). Changing this forces a new resource.
+- `term_urn` (String) URN of the source glossary term -- for example, the term that inherits from or contains the related term. The edge is stored on this term. Changing this forces a new resource.
 
 ### Read-Only
 

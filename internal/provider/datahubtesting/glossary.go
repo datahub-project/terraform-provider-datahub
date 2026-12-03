@@ -34,6 +34,10 @@ type mockGlossaryTerm struct {
 	// differently from an emptied one -- mirroring the real resolver.
 	IsRelatedTerms  []string
 	HasRelatedTerms []string
+	// CloudRelatedTerms holds the lists written by the relationship types
+	// DataHub Cloud adds (isRelatedTo, synonymOf, ...), keyed by aspect field
+	// name. Same nil-versus-empty distinction as above.
+	CloudRelatedTerms map[string][]string
 }
 
 // handleCreateGlossaryNode handles the createGlossaryNode mutation.
@@ -381,13 +385,18 @@ func (s *mockServer) handleGlossaryTermItem(w http.ResponseWriter, r *http.Reque
 			"value": map[string]any{"domains": []string{t.Domain}},
 		}
 	}
-	if t.IsRelatedTerms != nil || t.HasRelatedTerms != nil {
+	if t.hasAnyRelatedTerms() {
 		relatedValue := map[string]any{}
 		if t.IsRelatedTerms != nil {
 			relatedValue["isRelatedTerms"] = t.IsRelatedTerms
 		}
 		if t.HasRelatedTerms != nil {
 			relatedValue["hasRelatedTerms"] = t.HasRelatedTerms
+		}
+		for field, list := range t.CloudRelatedTerms {
+			if list != nil {
+				relatedValue[field] = list
+			}
 		}
 		entity["glossaryRelatedTerms"] = map[string]any{"value": relatedValue}
 	}
