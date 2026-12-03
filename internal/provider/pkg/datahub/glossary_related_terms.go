@@ -230,24 +230,18 @@ type RelatedTerms struct {
 	HasValue     []string // values: fixed values of an enumeration-like term
 }
 
+// list returns the related terms for a relationship type; an unknown type has
+// no list and yields nil.
 func (r *RelatedTerms) list(relationshipType string) []string {
-	switch relationshipType {
-	case TermRelationshipIsA:
-		return r.IsA
-	case TermRelationshipHasA:
-		return r.HasA
-	case TermRelationshipIsRelatedTo:
-		return r.IsRelatedTo
-	case TermRelationshipSynonymOf:
-		return r.SynonymOf
-	case TermRelationshipAntonymOf:
-		return r.AntonymOf
-	case TermRelationshipTranslatesTo:
-		return r.TranslatesTo
-	case TermRelationshipHasValue:
-		return r.HasValue
-	}
-	return nil
+	return map[string][]string{
+		TermRelationshipIsA:          r.IsA,
+		TermRelationshipHasA:         r.HasA,
+		TermRelationshipIsRelatedTo:  r.IsRelatedTo,
+		TermRelationshipSynonymOf:    r.SynonymOf,
+		TermRelationshipAntonymOf:    r.AntonymOf,
+		TermRelationshipTranslatesTo: r.TranslatesTo,
+		TermRelationshipHasValue:     r.HasValue,
+	}[relationshipType]
 }
 
 // Has reports whether the given edge is present.
