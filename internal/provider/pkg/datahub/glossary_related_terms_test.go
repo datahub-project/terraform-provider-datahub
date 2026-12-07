@@ -363,8 +363,10 @@ func TestGetRelatedTerms(t *testing.T) {
 		if rel == nil {
 			t.Fatal("expected non-nil RelatedTerms for an existing term")
 		}
-		if len(rel.IsA) != 0 || len(rel.HasA) != 0 {
-			t.Fatalf("expected empty lists, got %+v", rel)
+		for relType, list := range rel.lists {
+			if len(list) != 0 {
+				t.Fatalf("expected no edges, got %s: %v", relType, list)
+			}
 		}
 	})
 
@@ -587,14 +589,34 @@ func TestCloudRelationshipTypes(t *testing.T) {
 		}
 	})
 
-	t.Run("unrelated_errors_are_not_translated", func(t *testing.T) {
-		mock := &relatedTermsMockServer{mutationErr: "Failed to update " + rtSourceURN + ". urn:li:glossaryTerm:missing does not exist."}
+	t.Run("literal_enum_rejection_is_translated", func(t *testing.T) {
+		mock := &relatedTermsMockServer{mutationErr: "argument 'input.relationshipType' with value 'EnumValue{name='hasValue'}' is not a valid 'TermRelationshipType'"}
 		c := newRelatedTermsClient(t, mock)
 
-		err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipSynonymOf, rtRelatedURN)
+		err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipHasValue, rtRelatedURN)
 		var typeErr *UnsupportedRelationshipTypeError
-		if errors.As(err, &typeErr) {
-			t.Fatalf("referential error was translated as an unsupported type: %v", err)
+		if !errors.As(err, &typeErr) {
+			t.Fatalf("expected *UnsupportedRelationshipTypeError, got %T: %v", err, err)
 		}
 	})
+
+	// The server echoes term URNs in its errors, and a term can be named after
+	// a relationship type. Such an error is about the term, not about the
+	// instance lacking the type, and must not send the user to upgrade Cloud.
+	for _, relType := range []string{TermRelationshipSynonymOf, TermRelationshipHasValue} {
+		t.Run("unrelated_error_naming_the_type_is_not_translated_"+relType, func(t *testing.T) {
+			missing := "urn:li:glossaryTerm:" + relType + "_codes"
+			mock := &relatedTermsMockServer{mutationErr: "Failed to update " + rtSourceURN + ". " + missing + " does not exist."}
+			c := newRelatedTermsClient(t, mock)
+
+			err := c.AddRelatedTerm(ctx, rtSourceURN, relType, missing)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			var typeErr *UnsupportedRelationshipTypeError
+			if errors.As(err, &typeErr) {
+				t.Fatalf("referential error was translated as an unsupported type: %v", err)
+			}
+		})
+	}
 }

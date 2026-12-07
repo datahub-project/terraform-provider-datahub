@@ -5,7 +5,10 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -99,14 +102,18 @@ func (r *glossaryTermRelationshipResource) Schema(_ context.Context, _ resource.
 			"containment), `synonymOf`, `antonymOf`, `translatesTo` (`related_term_urn` is a " +
 			"translation of `term_urn`) and `hasValue` (`related_term_urn` is one fixed value of " +
 			"`term_urn`, for example a color term with the value Red).\n\n" +
-			"The Cloud-only types were added to this resource in provider v0.31.0. Against open-source " +
-			"DataHub, or a DataHub Cloud release that predates them, configuring one fails at apply " +
-			"with a clear error. `isA` and `hasA` work everywhere, so upgrading the provider changes " +
-			"nothing for configurations that use only those.\n\n" +
+			"Against open-source DataHub, or a DataHub Cloud release that predates them, configuring " +
+			"a Cloud-only type fails at apply with a clear error. `isA` and `hasA` work everywhere, " +
+			"so upgrading the provider changes nothing for configurations that use only those.\n\n" +
 			"When moving a business glossary YAML file to Terraform, its `inherits`, `contains`, " +
 			"`related_terms` and `values` keys correspond to `isA`, `hasA`, `isRelatedTo` and " +
 			"`hasValue`. They are stored in the same aspect lists, so existing edges written by YAML " +
 			"ingestion can be brought under Terraform with `import`.\n\n" +
+			"On open-source DataHub, an `isRelatedTo` or `hasValue` edge written by YAML ingestion " +
+			"can be imported and read, but Terraform cannot remove it: open-source DataHub has no " +
+			"write path for those types, so destroying the resource fails. To stop managing such an " +
+			"edge, run `terraform state rm` on the resource and change the edge through YAML " +
+			"ingestion instead.\n\n" +
 			"Following the HashiCorp idiom (as `datahub_corp_group_member` does for group " +
 			"membership), each relationship is its own resource rather than a list on " +
 			"`datahub_glossary_term`. Relationships added outside Terraform are left untouched: " +
@@ -143,9 +150,11 @@ func (r *glossaryTermRelationshipResource) Schema(_ context.Context, _ resource.
 					glossaryTermURNValidator{},
 				},
 			},
+			// The newInProviderNote covers the Cloud-only values, not the
+			// attribute: isA and hasA predate it and work on every instance.
 			"relationship_type": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` (the source term inherits from the related term; \"Inherits\" in the UI) or `hasA` (the source term contains the related term; \"Contains\" in the UI) on every instance, plus `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` and `hasValue` on DataHub Cloud (added in provider v0.31.0; see **Relationship types** above). Changing this forces a new resource.",
+				MarkdownDescription: newInProviderNote("v0.31.0") + "The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` (the source term inherits from the related term; \"Inherits\" in the UI) or `hasA` (the source term contains the related term; \"Contains\" in the UI) on every instance, plus `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` and `hasValue` on DataHub Cloud (see **Relationship types** above). Changing this forces a new resource.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
@@ -210,7 +219,7 @@ func (r *glossaryTermRelationshipResource) Create(ctx context.Context, req resou
 	relatedTermURN := plan.RelatedTermURN.ValueString()
 
 	if err := r.client.AddRelatedTerm(ctx, termURN, relationshipType, relatedTermURN); err != nil {
-		resp.Diagnostics.AddError("DataHub API Error", err.Error())
+		addRelationshipWriteError(resp.Diagnostics.AddError, err, false)
 		return
 	}
 
@@ -285,10 +294,41 @@ func (r *glossaryTermRelationshipResource) Delete(ctx context.Context, req resou
 	// RemoveRelatedTerm is idempotent: a source term or edge already gone
 	// (e.g. the term was deleted out-of-band) is a successful delete.
 	if err := r.client.RemoveRelatedTerm(ctx, state.TermURN.ValueString(), state.RelationshipType.ValueString(), state.RelatedTermURN.ValueString()); err != nil {
-		resp.Diagnostics.AddError("DataHub API Error", err.Error())
+		addRelationshipWriteError(resp.Diagnostics.AddError, err, true)
 		return
 	}
 	resp.State.RemoveResource(ctx)
+}
+
+// addRelationshipWriteError maps a client write error onto a diagnostic, giving
+// an instance that lacks a Cloud-only relationship type a clear message instead
+// of a raw enum-coercion error.
+//
+// On delete the edge can still exist: open-source DataHub stores the lists for
+// isRelatedTo and hasValue (business glossary YAML ingestion writes them), so
+// such an edge imports and reads fine, but the instance rejects the type in
+// removeRelatedTerms. The resource then cannot be destroyed, so the message
+// names the way out rather than leaving the user stuck.
+func addRelationshipWriteError(add func(string, string), err error, deleting bool) {
+	var unsupported *datahub.UnsupportedRelationshipTypeError
+	if !errors.As(err, &unsupported) {
+		add("DataHub API Error", err.Error())
+		return
+	}
+	title := "DataHub does not support relationship_type " + strconv.Quote(unsupported.RelationshipType)
+	if deleting {
+		add(title,
+			unsupported.Error()+"\n\nThis instance has no write path for that type, so Terraform "+
+				"cannot remove the edge. To stop managing it, run terraform state rm on this "+
+				"resource; the edge stays in DataHub and can be changed through business glossary "+
+				"YAML ingestion.",
+		)
+		return
+	}
+	add(title,
+		unsupported.Error()+"\n\nUse isA or hasA on this instance, or target a DataHub Cloud "+
+			"release that includes the type.",
+	)
 }
 
 func (r *glossaryTermRelationshipResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
@@ -312,14 +352,7 @@ func (r *glossaryTermRelationshipResource) ImportState(ctx context.Context, req 
 		)
 		return
 	}
-	validType := false
-	for _, t := range datahub.TermRelationshipTypes() {
-		if relationshipType == t {
-			validType = true
-			break
-		}
-	}
-	if !validType {
+	if !slices.Contains(datahub.TermRelationshipTypes(), relationshipType) {
 		resp.Diagnostics.AddError(
 			"Invalid import ID",
 			fmt.Sprintf("Relationship type %q is not valid; expected one of: %s.", relationshipType, strings.Join(datahub.TermRelationshipTypes(), ", ")),

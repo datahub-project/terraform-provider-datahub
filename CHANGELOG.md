@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Each type is stored in its own list on the source term's `glossaryRelatedTerms` aspect, and the list names do not match the type names (`isRelatedTo` is stored in `relatedTerms`, `hasValue` in `values`), so Read now decodes all seven lists. Like `isA` and `hasA`, every edge is stored on the source term only, including `synonymOf` and `antonymOf`, which the DataHub UI displays in both directions: declare one resource per stored edge, not one for each direction.
 
-  The new types exist only in DataHub Cloud's `TermRelationshipType` enum. Against open-source DataHub, or a Cloud release that predates them, configuring one fails at apply with an error naming the type and quoting the server's message, rather than the raw enum-coercion error. Nothing changes for configurations that use only `isA` and `hasA`, which work on every instance as before.
+  The new types exist only in DataHub Cloud's `TermRelationshipType` enum. Against open-source DataHub, or a Cloud release that predates them, configuring one fails at apply with an error naming the type and quoting the server's message, rather than the raw enum-coercion error. Nothing changes for configurations that use only `isA` and `hasA`, which work on every instance as before. One limitation applies on open-source DataHub: an `isRelatedTo` or `hasValue` edge written by YAML ingestion can be imported, but not destroyed, because the instance has no write path for the type. Destroying such a resource fails with instructions to run `terraform state rm`.
 
 ### Security
 
