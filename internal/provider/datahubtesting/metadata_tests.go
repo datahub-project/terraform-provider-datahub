@@ -29,6 +29,10 @@ type mockMetadataTest struct {
 	Category       string
 	Description    string
 	DefinitionJSON string // stored verbatim (the server stores the string as sent)
+	// Schedule and Mode are testInfo.schedule.interval and testInfo.status.mode;
+	// empty means the field is absent from the aspect.
+	Schedule string
+	Mode     string
 	// Removed is status.removed. DataHub Cloud's deleteTest soft-deletes: it
 	// writes status.removed=true and leaves testKey and testInfo in place.
 	Removed bool
@@ -54,6 +58,18 @@ func validateMockTestDefinition(definitionJSON string) []string {
 }
 
 // graphQLError writes a GraphQL-style errors response.
+func mockTestSchedule(input map[string]any) string {
+	schedule, _ := input["schedule"].(map[string]any)
+	interval, _ := schedule["interval"].(string)
+	return interval
+}
+
+func mockTestMode(input map[string]any) string {
+	status, _ := input["status"].(map[string]any)
+	mode, _ := status["mode"].(string)
+	return mode
+}
+
 func graphQLError(w http.ResponseWriter, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"errors": []map[string]any{{"message": msg}},
@@ -95,6 +111,8 @@ func (s *mockServer) handleCreateTest(w http.ResponseWriter, variables map[strin
 			Category:       category,
 			Description:    description,
 			DefinitionJSON: definitionJSON,
+			Schedule:       mockTestSchedule(input),
+			Mode:           mockTestMode(input),
 		}
 	}
 	s.mu.Unlock()
@@ -131,15 +149,27 @@ func (s *mockServer) handleUpdateTest(w http.ResponseWriter, variables map[strin
 	}
 
 	s.mu.Lock()
+	prior := s.metadataTests[id]
+	// UpdateTestResolver carries an omitted schedule and status forward from
+	// the stored aspect.
+	schedule, mode := mockTestSchedule(input), mockTestMode(input)
+	if schedule == "" {
+		schedule = prior.Schedule
+	}
+	if mode == "" {
+		mode = prior.Mode
+	}
 	s.metadataTests[id] = mockMetadataTest{
 		ID:             id,
 		Name:           name,
 		Category:       category,
 		Description:    description,
 		DefinitionJSON: definitionJSON,
+		Schedule:       schedule,
+		Mode:           mode,
 		// updateTest writes testInfo only; the separate status aspect, and
 		// with it a soft delete, is left as it was.
-		Removed: s.metadataTests[id].Removed,
+		Removed: prior.Removed,
 	}
 	s.mu.Unlock()
 
@@ -292,6 +322,12 @@ func (s *mockServer) handleMetadataTestItem(w http.ResponseWriter, r *http.Reque
 	}
 	if mt.Description != "" {
 		infoValue["description"] = mt.Description
+	}
+	if mt.Schedule != "" {
+		infoValue["schedule"] = map[string]any{"interval": mt.Schedule}
+	}
+	if mt.Mode != "" {
+		infoValue["status"] = map[string]any{"mode": mt.Mode}
 	}
 
 	entity := map[string]any{
@@ -489,6 +525,82 @@ resource "datahub_metadata_test" "validated" {
 				statecheck.ExpectKnownValue("datahub_metadata_test.validated", tfjsonpath.New("urn"),
 					knownvalue.StringExact(mockMetadataTestURNPrefix+testID)),
 			},
+		},
+	}
+}
+
+func metadataTestScheduleConfig(testID, attrs string) string {
+	return providerBlock + fmt.Sprintf(`
+resource "datahub_metadata_test" "test" {
+  test_id  = %q
+  name     = "TF Provider Test - Scheduled"
+  category = "Governance"
+  definition_json = jsonencode({
+    on    = { types = ["dataset"] }
+    rules = { property = "ownership.owners.owner", operator = "exists" }
+  })
+%s}
+`, testID, attrs)
+}
+
+// checkMetadataTestScheduleMode reads the test back and compares its stored
+// schedule interval and status mode ("" means absent).
+func checkMetadataTestScheduleMode(testID, wantSchedule, wantMode string) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		client, err := datahub.NewClient(os.Getenv("DATAHUB_GMS_URL"), os.Getenv("DATAHUB_GMS_TOKEN"))
+		if err != nil {
+			return fmt.Errorf("building DataHub client: %w", err)
+		}
+		info, err := client.GetMetadataTestByID(context.Background(), testID)
+		if err != nil {
+			return fmt.Errorf("reading metadata test %q: %w", testID, err)
+		}
+		if info == nil {
+			return fmt.Errorf("metadata test %q not found", testID)
+		}
+		if info.Schedule != wantSchedule || info.Mode != wantMode {
+			return fmt.Errorf("metadata test %q has schedule=%q mode=%q, want schedule=%q mode=%q",
+				testID, info.Schedule, info.Mode, wantSchedule, wantMode)
+		}
+		return nil
+	}
+}
+
+// MetadataTestScheduleModeSteps creates a paused, unscheduled test, flips both
+// settings, then drops them from the configuration: DataHub keeps the stored
+// values and the provider stops reading them, so the plan is empty and an
+// import (which never adopts them) matches.
+func MetadataTestScheduleModeSteps(testID string) []resource.TestStep {
+	const addr = "datahub_metadata_test.test"
+	return []resource.TestStep{
+		{
+			Config: metadataTestScheduleConfig(testID, "  schedule = \"NONE\"\n  mode     = \"INACTIVE\"\n"),
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("schedule"), knownvalue.StringExact("NONE")),
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("mode"), knownvalue.StringExact("INACTIVE")),
+			},
+			Check: checkMetadataTestScheduleMode(testID, "NONE", "INACTIVE"),
+		},
+		{
+			Config: metadataTestScheduleConfig(testID, "  schedule = \"DAILY\"\n  mode     = \"ACTIVE\"\n"),
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("schedule"), knownvalue.StringExact("DAILY")),
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("mode"), knownvalue.StringExact("ACTIVE")),
+			},
+			Check: checkMetadataTestScheduleMode(testID, "DAILY", "ACTIVE"),
+		},
+		{
+			Config: metadataTestScheduleConfig(testID, ""),
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("schedule"), knownvalue.Null()),
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("mode"), knownvalue.Null()),
+			},
+			Check: checkMetadataTestScheduleMode(testID, "DAILY", "ACTIVE"),
+		},
+		{
+			ResourceName:      addr,
+			ImportState:       true,
+			ImportStateVerify: true,
 		},
 	}
 }

@@ -64,6 +64,11 @@ type MetadataTestInput struct {
 	Category       string
 	Description    string // optional; omitted when empty
 	DefinitionJSON string // the JSON rule document stored in definition.json
+	// Schedule (testInfo.schedule.interval) and Mode (testInfo.status.mode)
+	// are DataHub Cloud input fields. Nil keeps them off the wire, so the
+	// write stays valid on servers whose input types lack them.
+	Schedule *string
+	Mode     *string
 }
 
 // MetadataTestInfo is the read shape from the OpenAPI v3 entity endpoint.
@@ -73,6 +78,9 @@ type MetadataTestInfo struct {
 	Category       string
 	Description    string
 	DefinitionJSON string
+	// Schedule and Mode are empty when testInfo carries no schedule or status.
+	Schedule string
+	Mode     string
 	// Removed is status.removed: the test is soft-deleted. DataHub Cloud's
 	// deleteTest leaves a test in this state, and DataHub Cloud then neither
 	// lists nor runs it, but it still occupies its id: createTest of the
@@ -82,8 +90,8 @@ type MetadataTestInfo struct {
 
 // metadataTestEntity is the OpenAPI v3 response shape for
 // GET /openapi/v3/entity/test/{urn}. DataHub Cloud adds server-managed fields
-// to testInfo (definition.md5, created/lastUpdated stamps, status, schedule);
-// they are ignored here.
+// to testInfo (definition.md5, created/lastUpdated stamps); they are ignored
+// here.
 type metadataTestEntity struct {
 	URN string `json:"urn"`
 	Key *struct {
@@ -99,6 +107,12 @@ type metadataTestEntity struct {
 			Definition  struct {
 				JSON string `json:"json"`
 			} `json:"definition"`
+			Schedule *struct {
+				Interval string `json:"interval"`
+			} `json:"schedule,omitempty"`
+			Status *struct {
+				Mode string `json:"mode"`
+			} `json:"status,omitempty"`
 		} `json:"value"`
 	} `json:"testInfo,omitempty"`
 	Status *struct {
@@ -119,7 +133,29 @@ func metadataTestGraphQLInput(in MetadataTestInput) map[string]any {
 	if in.Description != "" {
 		input["description"] = in.Description
 	}
+	if in.Schedule != nil {
+		input["schedule"] = map[string]any{"interval": *in.Schedule}
+	}
+	if in.Mode != nil {
+		input["status"] = map[string]any{"mode": *in.Mode}
+	}
 	return input
+}
+
+// metadataTestWriteError translates a createTest/updateTest error, naming the
+// Terraform attribute when the server lacks an optional field the write sent.
+func metadataTestWriteError(msg string, in MetadataTestInput) error {
+	carried := map[string]string{}
+	if in.Schedule != nil {
+		carried["schedule"] = "schedule"
+	}
+	if in.Mode != nil {
+		carried["status"] = "mode"
+	}
+	if unsupported := unsupportedInputField(msg, carried); unsupported != nil {
+		return unsupported
+	}
+	return fmt.Errorf("DataHub API error: %s", msg)
 }
 
 // CreateMetadataTest creates a metadata test at the deterministic URN
@@ -170,7 +206,7 @@ mutation createTest($input: CreateTestInput!) {
 		return "", err
 	}
 	if len(gqlResp.Errors) > 0 {
-		return "", fmt.Errorf("DataHub API error: %s", gqlResp.Errors[0].Message)
+		return "", metadataTestWriteError(gqlResp.Errors[0].Message, in)
 	}
 
 	urn := gqlResp.Data.CreateTest
@@ -181,10 +217,10 @@ mutation createTest($input: CreateTestInput!) {
 }
 
 // UpdateMetadataTest replaces a metadata test's testInfo aspect via the
-// updateTest GraphQL mutation. The mutation rebuilds the whole aspect from the
-// input, so omitted optional fields (description) are cleared rather than
-// preserved, and Cloud-managed fields not expressible here (run schedule,
-// status) are reset to their defaults.
+// updateTest GraphQL mutation. The mutation rebuilds the aspect from the input,
+// so an omitted description is cleared. DataHub Cloud carries an omitted
+// schedule and status forward from the stored aspect; older Cloud releases
+// reset them to their defaults instead.
 func (c *Client) UpdateMetadataTest(ctx context.Context, testID string, in MetadataTestInput) error {
 	if c == nil {
 		return errors.New("client is nil")
@@ -212,7 +248,7 @@ mutation updateTest($urn: String!, $input: UpdateTestInput!) {
 		return err
 	}
 	if len(gqlResp.Errors) > 0 {
-		return fmt.Errorf("DataHub API error: %s", gqlResp.Errors[0].Message)
+		return metadataTestWriteError(gqlResp.Errors[0].Message, in)
 	}
 	return nil
 }
@@ -272,6 +308,12 @@ func (c *Client) GetMetadataTestByID(ctx context.Context, testID string) (*Metad
 		out.Category = v.Category
 		out.Description = v.Description
 		out.DefinitionJSON = v.Definition.JSON
+		if v.Schedule != nil {
+			out.Schedule = v.Schedule.Interval
+		}
+		if v.Status != nil {
+			out.Mode = v.Status.Mode
+		}
 	}
 	return out, nil
 }

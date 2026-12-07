@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`datahub-tf-extract enumerate --manifest` writes `manifest.json` next to `import.tf`**, listing each import block's address, URN, resource type, import ID and write-only attributes. Without the flag, `enumerate` writes the same files as before.
 
+- **`datahub_metadata_test` has optional `schedule` (`DAILY` or `NONE`) and `mode` (`ACTIVE` or `INACTIVE`) attributes** for the test's batch run schedule and evaluation mode. Both are DataHub Cloud only and are sent only when set, so existing configurations are unchanged and keep working on OSS DataHub. While unset, the provider neither writes nor reads them, and removing one from the configuration stops managing it rather than resetting it.
+
 ### Security
 
 - **The provider is now built with Go 1.27.4, which fixes GO-2026-6859 (CVE-2026-97054) in `net/http`.** The advisory is a crash in HTTP/1 *servers* that use `MaxBytesReader` or `MaxBytesHandler` while reading a request body concurrently with writing the response header. The provider is an HTTP client and uses neither, so there is no known practical exposure. `govulncheck` nonetheless reports the finding as reachable, because the advisory lists most of the `net/http` API as affected, and a released binary built from 1.27.3 carries the vulnerable standard library while one built from 1.27.4 does not. Nothing in the provider's own code changed.

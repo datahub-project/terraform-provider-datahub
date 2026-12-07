@@ -31,7 +31,9 @@ func TestGetMetadataTestByID(t *testing.T) {
 	      "md5": "0123456789abcdef"
 	    },
 	    "lastUpdatedTimestamp": 1755200000000,
-	    "created": { "time": 1755200000000, "actor": "urn:li:corpuser:someone" }
+	    "created": { "time": 1755200000000, "actor": "urn:li:corpuser:someone" },
+	    "schedule": { "interval": "NONE" },
+	    "status": { "mode": "INACTIVE" }
 	  } }
 	}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +61,9 @@ func TestGetMetadataTestByID(t *testing.T) {
 	}
 	if info.DefinitionJSON != `{"on":{"types":["dataset"]},"rules":{}}` {
 		t.Errorf("definition = %q", info.DefinitionJSON)
+	}
+	if info.Schedule != "NONE" || info.Mode != "INACTIVE" {
+		t.Errorf("schedule/mode = %q/%q", info.Schedule, info.Mode)
 	}
 }
 
@@ -633,5 +638,60 @@ func TestValidateMetadataTestDefinition(t *testing.T) {
 				t.Errorf("messages = %v, want %d", msgs, tc.wantMsgs)
 			}
 		})
+	}
+}
+
+// TestMetadataTestScheduleAndMode checks that schedule and status go on the
+// wire only when set, and that a server lacking them gets an error naming the
+// Terraform attribute.
+func TestMetadataTestScheduleAndMode(t *testing.T) {
+	var captured map[string]any
+	reject := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Variables map[string]any `json:"variables"`
+		}
+		_ = json.Unmarshal(body, &req)
+		captured, _ = req.Variables["input"].(map[string]any)
+		if reject != "" {
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Variable 'input' has an invalid value: Expected type 'CreateTestInput' but contained the field '` + reject + `' which is not defined"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"createTest":"urn:li:test:t"}}`))
+	}))
+	defer server.Close()
+	client := newTestClient(t, server)
+	base := MetadataTestInput{TestID: "t", Name: "n", Category: "c", DefinitionJSON: "{}"}
+
+	if _, err := client.CreateMetadataTest(t.Context(), base); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := captured["schedule"]; ok {
+		t.Errorf("unset schedule was sent: %v", captured)
+	}
+	if _, ok := captured["status"]; ok {
+		t.Errorf("unset mode was sent: %v", captured)
+	}
+
+	in := base
+	schedule, mode := "NONE", "INACTIVE"
+	in.Schedule, in.Mode = &schedule, &mode
+	if _, err := client.CreateMetadataTest(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := captured["schedule"].(map[string]any); got["interval"] != "NONE" {
+		t.Errorf("schedule = %v", captured["schedule"])
+	}
+	if got, _ := captured["status"].(map[string]any); got["mode"] != "INACTIVE" {
+		t.Errorf("status = %v", captured["status"])
+	}
+
+	reject = "status"
+	_, err := client.CreateMetadataTest(t.Context(), in)
+	var unsupported *UnsupportedFieldError
+	if !errors.As(err, &unsupported) || unsupported.Attribute != "mode" {
+		t.Errorf("expected an UnsupportedFieldError for mode, got %v", err)
 	}
 }
