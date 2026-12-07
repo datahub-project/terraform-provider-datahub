@@ -21,8 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`datahub-tf-extract enumerate --manifest` writes `manifest.json` next to `import.tf`**, listing each import block's address, URN, resource type, import ID and write-only attributes. Without the flag, `enumerate` writes the same files as before.
 
-- **The provider and `datahub-tf-extract` read the token from `DATAHUB_TOKEN` when `DATAHUB_GMS_TOKEN` is unset or empty.** `gms_token` in the provider configuration still takes precedence over both, and `DATAHUB_GMS_TOKEN` over `DATAHUB_TOKEN`. Pipelines that already export the token as `DATAHUB_TOKEN` no longer need a second copy of it.
-
 - **`datahub_metadata_test` has optional `schedule` (`DAILY` or `NONE`) and `mode` (`ACTIVE` or `INACTIVE`) attributes** for the test's batch run schedule and evaluation mode. Both are DataHub Cloud only and are sent only when set, so existing configurations are unchanged and keep working on OSS DataHub. While unset, the provider neither writes nor reads them, and removing one from the configuration stops managing it rather than resetting it.
 
 ### Security

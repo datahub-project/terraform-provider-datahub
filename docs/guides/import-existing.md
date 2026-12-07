@@ -24,7 +24,7 @@ Both paths result in the same output: a Terraform configuration that matches you
 
 - Terraform 1.11 or later (required for WriteOnly attribute support)
 - `datahub-tf-extract` binary (see installation options below)
-- `DATAHUB_GMS_URL` and `DATAHUB_GMS_TOKEN` (or `DATAHUB_TOKEN`) set in your environment
+- `DATAHUB_GMS_URL` and `DATAHUB_GMS_TOKEN` set in your environment
 
 #### Installing datahub-tf-extract
 
