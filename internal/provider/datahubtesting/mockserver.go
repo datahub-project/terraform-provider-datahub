@@ -156,6 +156,10 @@ type mockServer struct {
 	// failNextAssertionTagsWrite makes the next aspect write to an assertion
 	// return 500 (one-shot). Armed via /test-control/fail-next-assertion-tags-write.
 	failNextAssertionTagsWrite bool
+	// ossRelationshipTypes drops the Cloud-only values from the mock's
+	// TermRelationshipType enum, as on open-source DataHub. Toggled via
+	// /test-control/oss-relationship-types; see glossary_related_terms.go.
+	ossRelationshipTypes bool
 }
 
 // NewServer starts an in-memory httptest.Server that mimics the DataHub API
@@ -249,6 +253,7 @@ func NewServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/test-control/monitor-lookups", s.handleMonitorLookups)
 	mux.HandleFunc("/test-control/fail-next-assertion-tags-write", s.handleFailNextAssertionTagsWrite)
 	mux.HandleFunc("/test-control/oss-signup-mode", s.handleOSSSignUpMode)
+	mux.HandleFunc("/test-control/oss-relationship-types", s.handleOSSRelationshipTypes)
 	mux.HandleFunc("/test-control/reformat-test-definitions", s.handleReformatTestDefinitions)
 	mux.HandleFunc("/test-control/seed-assertion", s.handleSeedAssertion)
 	mux.HandleFunc("/test-control/seed-form", s.handleSeedForm)

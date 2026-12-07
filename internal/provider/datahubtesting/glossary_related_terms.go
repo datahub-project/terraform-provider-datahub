@@ -10,6 +10,94 @@ import (
 	"strings"
 )
 
+// mockCloudRelationshipFields maps each relationship type DataHub Cloud adds
+// to TermRelationshipType to the glossaryRelatedTerms field the Cloud
+// AddRelatedTermsResolver stores it in. Written out here rather than derived
+// from the client, so the mock checks the client's mapping instead of echoing it.
+var mockCloudRelationshipFields = map[string]string{
+	"isRelatedTo":  "relatedTerms",
+	"synonymOf":    "synonymOf",
+	"antonymOf":    "antonymOf",
+	"translatesTo": "translatesTo",
+	"hasValue":     "values",
+}
+
+// termRelationshipTypeRejection returns graphql-java's variable-coercion error
+// for a value the mock's TermRelationshipType enum lacks, or "" if it has it.
+// The mock simulates DataHub Cloud, which has all seven, unless
+// ossRelationshipTypes leaves only isA and hasA.
+func (s *mockServer) termRelationshipTypeRejection(relationshipType string) string {
+	s.mu.Lock()
+	oss := s.ossRelationshipTypes
+	s.mu.Unlock()
+	_, cloudOnly := mockCloudRelationshipFields[relationshipType]
+	if relationshipType == "isA" || relationshipType == "hasA" || (cloudOnly && !oss) {
+		return ""
+	}
+	return fmt.Sprintf("Variable 'input' has an invalid value: Invalid input for enum "+
+		"'TermRelationshipType'. No value found for name '%s'", relationshipType)
+}
+
+// handleOSSRelationshipTypes serves /test-control/oss-relationship-types:
+// POST makes the enum open-source DataHub's (isA and hasA only), DELETE
+// restores Cloud's. Stored lists are untouched, as on an OSS instance whose
+// glossary was written by YAML ingestion.
+func (s *mockServer) handleOSSRelationshipTypes(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch r.Method {
+	case http.MethodPost:
+		s.ossRelationshipTypes = true
+	case http.MethodDelete:
+		s.ossRelationshipTypes = false
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// relatedList returns the term's list for a relationship type (nil if never
+// written).
+func (t *mockGlossaryTerm) relatedList(relationshipType string) []string {
+	switch relationshipType {
+	case "isA":
+		return t.IsRelatedTerms
+	case "hasA":
+		return t.HasRelatedTerms
+	}
+	return t.CloudRelatedTerms[mockCloudRelationshipFields[relationshipType]]
+}
+
+// setRelatedList replaces the term's list for a relationship type.
+func (t *mockGlossaryTerm) setRelatedList(relationshipType string, list []string) {
+	switch relationshipType {
+	case "isA":
+		t.IsRelatedTerms = list
+	case "hasA":
+		t.HasRelatedTerms = list
+	default:
+		if t.CloudRelatedTerms == nil {
+			t.CloudRelatedTerms = map[string][]string{}
+		}
+		t.CloudRelatedTerms[mockCloudRelationshipFields[relationshipType]] = list
+	}
+}
+
+// hasAnyRelatedTerms reports whether the term has a glossaryRelatedTerms
+// aspect at all, i.e. whether any list has ever been written.
+func (t *mockGlossaryTerm) hasAnyRelatedTerms() bool {
+	if t.IsRelatedTerms != nil || t.HasRelatedTerms != nil {
+		return true
+	}
+	for _, list := range t.CloudRelatedTerms {
+		if list != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // relatedTermsInput extracts the RelatedTermsInput fields from the mutation
 // variables: {urn, termUrns, relationshipType}.
 func relatedTermsInput(variables map[string]any) (urn string, termURNs []string, relationshipType string) {
@@ -60,10 +148,9 @@ func (s *mockServer) handleAddRelatedTerms(w http.ResponseWriter, variables map[
 	const mutationName = "addRelatedTerms"
 	urn, termURNs, relationshipType := relatedTermsInput(variables)
 
-	if relationshipType != "isA" && relationshipType != "hasA" {
+	if msg := s.termRelationshipTypeRejection(relationshipType); msg != "" {
 		// The real server rejects this during enum coercion, before the resolver.
-		relatedTermsGraphQLError(w, mutationName,
-			fmt.Sprintf("Invalid value '%s' for enum 'TermRelationshipType'", relationshipType))
+		relatedTermsGraphQLError(w, mutationName, msg)
 		return
 	}
 
@@ -95,17 +182,13 @@ func (s *mockServer) handleAddRelatedTerms(w http.ResponseWriter, variables map[
 	}
 
 	t := s.glossaryTerms[id]
+	list := t.relatedList(relationshipType)
 	for _, target := range termURNs {
-		if relationshipType == "isA" {
-			if !contains(t.IsRelatedTerms, target) {
-				t.IsRelatedTerms = append(t.IsRelatedTerms, target)
-			}
-		} else {
-			if !contains(t.HasRelatedTerms, target) {
-				t.HasRelatedTerms = append(t.HasRelatedTerms, target)
-			}
+		if !contains(list, target) {
+			list = append(list, target)
 		}
 	}
+	t.setRelatedList(relationshipType, list)
 	s.glossaryTerms[id] = t
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -123,9 +206,8 @@ func (s *mockServer) handleRemoveRelatedTerms(w http.ResponseWriter, variables m
 	const mutationName = "removeRelatedTerms"
 	urn, termURNs, relationshipType := relatedTermsInput(variables)
 
-	if relationshipType != "isA" && relationshipType != "hasA" {
-		relatedTermsGraphQLError(w, mutationName,
-			fmt.Sprintf("Invalid value '%s' for enum 'TermRelationshipType'", relationshipType))
+	if msg := s.termRelationshipTypeRejection(relationshipType); msg != "" {
+		relatedTermsGraphQLError(w, mutationName, msg)
 		return
 	}
 
@@ -138,16 +220,13 @@ func (s *mockServer) handleRemoveRelatedTerms(w http.ResponseWriter, variables m
 	}
 
 	t := s.glossaryTerms[id]
-	if t.IsRelatedTerms == nil && t.HasRelatedTerms == nil {
+	if !t.hasAnyRelatedTerms() {
 		relatedTermsGraphQLError(w, mutationName,
 			fmt.Sprintf("Related Terms for this Urn do not exist: %s", urn))
 		return
 	}
 
-	list := t.IsRelatedTerms
-	if relationshipType == "hasA" {
-		list = t.HasRelatedTerms
-	}
+	list := t.relatedList(relationshipType)
 	if list == nil {
 		relatedTermsGraphQLError(w, mutationName,
 			"Failed to remove from GlossaryRelatedTerms as they do not exist for this Glossary Term")
@@ -165,11 +244,7 @@ func (s *mockServer) handleRemoveRelatedTerms(w http.ResponseWriter, variables m
 	if filtered == nil {
 		filtered = []string{}
 	}
-	if relationshipType == "isA" {
-		t.IsRelatedTerms = filtered
-	} else {
-		t.HasRelatedTerms = filtered
-	}
+	t.setRelatedList(relationshipType, filtered)
 	s.glossaryTerms[id] = t
 
 	_ = json.NewEncoder(w).Encode(map[string]any{

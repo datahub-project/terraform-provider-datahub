@@ -6,6 +6,7 @@ package datahub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,8 +22,9 @@ const (
 
 // relatedTermsMockServer serves one glossary term whose glossaryRelatedTerms
 // aspect can be read via the OpenAPI v3 entity path, and records the GraphQL
-// mutations it receives. isA/hasA hold the aspect lists (nil = list never
-// written, matching the real aspect).
+// mutations it receives. isA/hasA hold the core aspect lists and cloud holds
+// the Cloud-only ones keyed by their aspect field name (relatedTerms,
+// synonymOf, ...); nil = list never written, matching the real aspect.
 //
 // Failure knobs: mutationErr makes every mutation return a GraphQL-level
 // error; entityStatus/entityBody override the entity GET response (0 = serve
@@ -31,11 +33,47 @@ const (
 type relatedTermsMockServer struct {
 	mu           sync.Mutex
 	isA, hasA    []string
+	cloud        map[string][]string
 	mutations    []string // mutation names in call order
 	requests     int      // total HTTP requests served
 	mutationErr  string
 	entityStatus int
 	entityBody   string
+}
+
+// cloudAspectFields maps each Cloud-only relationship type to the
+// glossaryRelatedTerms field the server stores it in, per the Cloud
+// AddRelatedTermsResolver. Deliberately written out here rather than derived
+// from the client, so a wrong mapping in the client fails these tests.
+var cloudAspectFields = map[string]string{
+	"isRelatedTo":  "relatedTerms",
+	"synonymOf":    "synonymOf",
+	"antonymOf":    "antonymOf",
+	"translatesTo": "translatesTo",
+	"hasValue":     "values",
+}
+
+// listFor returns the aspect list a relationship type writes to. Caller holds mu.
+func (m *relatedTermsMockServer) listFor(relType string) *[]string {
+	switch relType {
+	case "isA":
+		return &m.isA
+	case "hasA":
+		return &m.hasA
+	}
+	if m.cloud == nil {
+		m.cloud = map[string][]string{}
+	}
+	field := cloudAspectFields[relType]
+	list := m.cloud[field]
+	return &list
+}
+
+// storeCloud writes back a Cloud list obtained from listFor. Caller holds mu.
+func (m *relatedTermsMockServer) storeCloud(relType string, list []string) {
+	if field, ok := cloudAspectFields[relType]; ok {
+		m.cloud[field] = list
+	}
 }
 
 // mutationNames returns a copy of the recorded mutation names.
@@ -82,18 +120,13 @@ func (m *relatedTermsMockServer) handler(t *testing.T) http.HandlerFunc {
 			switch {
 			case strings.Contains(req.Query, "addRelatedTerms"):
 				m.mutations = append(m.mutations, "addRelatedTerms")
-				if relType == "isA" {
-					m.isA = append(m.isA, target)
-				} else {
-					m.hasA = append(m.hasA, target)
-				}
+				list := m.listFor(relType)
+				*list = append(*list, target)
+				m.storeCloud(relType, *list)
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"addRelatedTerms": true}})
 			case strings.Contains(req.Query, "removeRelatedTerms"):
 				m.mutations = append(m.mutations, "removeRelatedTerms")
-				list := &m.isA
-				if relType == "hasA" {
-					list = &m.hasA
-				}
+				list := m.listFor(relType)
 				if *list == nil {
 					// Mirror the real resolver: removing from a never-written
 					// list is an error, which is why the client must read first.
@@ -112,6 +145,7 @@ func (m *relatedTermsMockServer) handler(t *testing.T) http.HandlerFunc {
 					filtered = []string{}
 				}
 				*list = filtered
+				m.storeCloud(relType, filtered)
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"removeRelatedTerms": true}})
 			default:
 				t.Errorf("unexpected GraphQL query: %s", req.Query)
@@ -126,6 +160,11 @@ func (m *relatedTermsMockServer) handler(t *testing.T) http.HandlerFunc {
 			}
 			if m.hasA != nil {
 				value["hasRelatedTerms"] = m.hasA
+			}
+			for field, list := range m.cloud {
+				if list != nil {
+					value[field] = list
+				}
 			}
 			resp := map[string]any{"urn": rtSourceURN}
 			if len(value) > 0 {
@@ -324,8 +363,10 @@ func TestGetRelatedTerms(t *testing.T) {
 		if rel == nil {
 			t.Fatal("expected non-nil RelatedTerms for an existing term")
 		}
-		if len(rel.IsA) != 0 || len(rel.HasA) != 0 {
-			t.Fatalf("expected empty lists, got %+v", rel)
+		for _, relType := range TermRelationshipTypes() {
+			if mustHave(t, rel, relType, rtRelatedURN) {
+				t.Fatalf("expected no edges, got a %s edge", relType)
+			}
 		}
 	})
 
@@ -340,13 +381,13 @@ func TestGetRelatedTerms(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetRelatedTerms: %v", err)
 		}
-		if !rel.Has(TermRelationshipIsA, rtRelatedURN) {
+		if !mustHave(t, rel, TermRelationshipIsA, rtRelatedURN) {
 			t.Error("isA edge missing from parse")
 		}
-		if !rel.Has(TermRelationshipHasA, "urn:li:glossaryTerm:component") {
+		if !mustHave(t, rel, TermRelationshipHasA, "urn:li:glossaryTerm:component") {
 			t.Error("hasA edge missing from parse")
 		}
-		if rel.Has(TermRelationshipIsA, "urn:li:glossaryTerm:component") {
+		if mustHave(t, rel, TermRelationshipIsA, "urn:li:glossaryTerm:component") {
 			t.Error("hasA target leaked into the isA list")
 		}
 	})
@@ -395,6 +436,22 @@ func TestGetRelatedTerms(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "parsing glossaryRelatedTerms response") {
 			t.Errorf("unexpected error for malformed body: %v", err)
+		}
+	})
+
+	t.Run("malformed_list_fails_only_its_own_type", func(t *testing.T) {
+		// A malformed Cloud list must not fail reads or deletes of isA/hasA edges.
+		body := `{"urn":"` + rtSourceURN + `","glossaryRelatedTerms":{"value":{` +
+			`"isRelatedTerms":["` + rtRelatedURN + `"],"values":{"unexpected":true}}}}`
+		mock := &relatedTermsMockServer{entityStatus: http.StatusOK, entityBody: body}
+		c := newRelatedTermsClient(t, mock)
+
+		exists, err := c.RelatedTermExists(ctx, rtSourceURN, TermRelationshipIsA, rtRelatedURN)
+		if err != nil || !exists {
+			t.Fatalf("isA read = (%v, %v), want (true, nil)", exists, err)
+		}
+		if _, err := c.RelatedTermExists(ctx, rtSourceURN, TermRelationshipHasValue, rtRelatedURN); err == nil {
+			t.Fatal("hasValue read of a malformed values list: expected an error, got nil")
 		}
 	})
 }
@@ -454,4 +511,151 @@ func TestRelatedTermWrites_HoldPerTermLock(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCloudRelationshipTypes covers the relationship types DataHub Cloud adds
+// to TermRelationshipType. Each is stored in its own glossaryRelatedTerms list,
+// and the field names do not match the enum values (isRelatedTo is stored in
+// relatedTerms, hasValue in values), so a wrong mapping would make Read drop
+// every such edge from state and Terraform recreate it on each plan.
+func TestCloudRelationshipTypes(t *testing.T) {
+	ctx := context.Background()
+
+	for relType := range cloudAspectFields {
+		t.Run("round_trip_"+relType, func(t *testing.T) {
+			mock := &relatedTermsMockServer{}
+			c := newRelatedTermsClient(t, mock)
+
+			if err := c.AddRelatedTerm(ctx, rtSourceURN, relType, rtRelatedURN); err != nil {
+				t.Fatalf("AddRelatedTerm: %v", err)
+			}
+			rel, err := c.GetRelatedTerms(ctx, rtSourceURN)
+			if err != nil {
+				t.Fatalf("GetRelatedTerms: %v", err)
+			}
+			for _, other := range TermRelationshipTypes() {
+				if got, want := mustHave(t, rel, other, rtRelatedURN), other == relType; got != want {
+					t.Errorf("Has(%s) = %v after adding a %s edge, want %v", other, got, relType, want)
+				}
+			}
+
+			if err := c.RemoveRelatedTerm(ctx, rtSourceURN, relType, rtRelatedURN); err != nil {
+				t.Fatalf("RemoveRelatedTerm: %v", err)
+			}
+			exists, err := c.RelatedTermExists(ctx, rtSourceURN, relType, rtRelatedURN)
+			if err != nil {
+				t.Fatalf("RelatedTermExists: %v", err)
+			}
+			if exists {
+				t.Fatalf("%s edge still present after RemoveRelatedTerm", relType)
+			}
+		})
+	}
+
+	t.Run("remove_is_idempotent_for_unwritten_list", func(t *testing.T) {
+		// The resolver errors when the type's list was never written, so the
+		// read-before-remove guard must cover the Cloud lists too.
+		mock := &relatedTermsMockServer{isA: []string{rtRelatedURN}}
+		c := newRelatedTermsClient(t, mock)
+
+		if err := c.RemoveRelatedTerm(ctx, rtSourceURN, TermRelationshipIsRelatedTo, rtRelatedURN); err != nil {
+			t.Fatalf("RemoveRelatedTerm: %v", err)
+		}
+		if got := mock.mutationNames(); len(got) != 0 {
+			t.Errorf("expected no mutation for an absent edge, got %v", got)
+		}
+	})
+
+	t.Run("unsupported_type_is_translated", func(t *testing.T) {
+		// What open-source DataHub, or an older Cloud release, returns when
+		// the enum has no such value: rejected during variable coercion.
+		serverMsg := "Variable 'input' has an invalid value: Invalid input for enum 'TermRelationshipType'. No value found for name 'isRelatedTo'"
+		mock := &relatedTermsMockServer{mutationErr: serverMsg}
+		c := newRelatedTermsClient(t, mock)
+
+		err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipIsRelatedTo, rtRelatedURN)
+		var typeErr *UnsupportedRelationshipTypeError
+		if !errors.As(err, &typeErr) {
+			t.Fatalf("expected *UnsupportedRelationshipTypeError, got %T: %v", err, err)
+		}
+		if typeErr.RelationshipType != TermRelationshipIsRelatedTo {
+			t.Errorf("RelationshipType = %q, want %q", typeErr.RelationshipType, TermRelationshipIsRelatedTo)
+		}
+		if !strings.Contains(err.Error(), serverMsg) {
+			t.Errorf("server message not preserved: %v", err)
+		}
+	})
+
+	t.Run("core_type_errors_are_not_translated", func(t *testing.T) {
+		// isA exists everywhere, so an error on it is never about the instance
+		// lacking the type.
+		mock := &relatedTermsMockServer{mutationErr: "Invalid input for enum 'TermRelationshipType'"}
+		c := newRelatedTermsClient(t, mock)
+
+		err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipIsA, rtRelatedURN)
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		var typeErr *UnsupportedRelationshipTypeError
+		if errors.As(err, &typeErr) {
+			t.Fatalf("isA error was translated as an unsupported type: %v", err)
+		}
+	})
+
+	t.Run("literal_enum_rejection_is_translated", func(t *testing.T) {
+		mock := &relatedTermsMockServer{mutationErr: "argument 'input.relationshipType' with value 'EnumValue{name='hasValue'}' is not a valid 'TermRelationshipType'"}
+		c := newRelatedTermsClient(t, mock)
+
+		err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipHasValue, rtRelatedURN)
+		var typeErr *UnsupportedRelationshipTypeError
+		if !errors.As(err, &typeErr) {
+			t.Fatalf("expected *UnsupportedRelationshipTypeError, got %T: %v", err, err)
+		}
+	})
+
+	// The server echoes term URNs in its errors, and a term can be named after
+	// a relationship type. Such an error is about the term, not about the
+	// instance lacking the type, and must not send the user to upgrade Cloud.
+	for _, relType := range []string{TermRelationshipSynonymOf, TermRelationshipHasValue} {
+		t.Run("unrelated_error_naming_the_type_is_not_translated_"+relType, func(t *testing.T) {
+			missing := "urn:li:glossaryTerm:" + relType + "_codes"
+			mock := &relatedTermsMockServer{mutationErr: "Failed to update " + rtSourceURN + ". " + missing + " does not exist."}
+			c := newRelatedTermsClient(t, mock)
+
+			err := c.AddRelatedTerm(ctx, rtSourceURN, relType, missing)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			var typeErr *UnsupportedRelationshipTypeError
+			if errors.As(err, &typeErr) {
+				t.Fatalf("referential error was translated as an unsupported type: %v", err)
+			}
+		})
+	}
+
+	for name, msg := range map[string]string{
+		"rejection_of_another_enum":    "Variable 'input' has an invalid value: Invalid input for enum 'OtherEnum'. No value found for name 'isRelatedTo'",
+		"enum_named_without_rejection": "Failed to update TermRelationshipType isRelatedTo edge on " + rtSourceURN,
+	} {
+		t.Run("not_translated_"+name, func(t *testing.T) {
+			mock := &relatedTermsMockServer{mutationErr: msg}
+			c := newRelatedTermsClient(t, mock)
+
+			err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipIsRelatedTo, rtRelatedURN)
+			var typeErr *UnsupportedRelationshipTypeError
+			if err == nil || errors.As(err, &typeErr) {
+				t.Fatalf("got %v, want an untranslated error", err)
+			}
+		})
+	}
+}
+
+// mustHave calls Has and fails the test on a decode error.
+func mustHave(t *testing.T, rel *RelatedTerms, relationshipType, relatedTermURN string) bool {
+	t.Helper()
+	ok, err := rel.Has(relationshipType, relatedTermURN)
+	if err != nil {
+		t.Fatalf("Has(%s): %v", relationshipType, err)
+	}
+	return ok
 }

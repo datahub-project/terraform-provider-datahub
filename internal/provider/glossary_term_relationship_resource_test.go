@@ -26,6 +26,52 @@ func TestAcc_GlossaryTermRelationship_Lifecycle(t *testing.T) {
 	})
 }
 
+// TestAcc_GlossaryTermRelationship_CloudTypes exercises the relationship types
+// DataHub Cloud adds (isRelatedTo, synonymOf, antonymOf, translatesTo,
+// hasValue): create, a clean re-plan, and import.
+func TestAcc_GlossaryTermRelationship_CloudTypes(t *testing.T) {
+	tg := datahubtesting.SetupTarget(t)
+	tg.RequireCloud(t) // Cloud-only relationship types; skips on live OSS targets
+	sourceID := tg.Name("tfprovider-relcloud-source")
+	relatedID := tg.Name("tfprovider-relcloud-related")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             datahubtesting.GlossaryTermRelationshipCheckDestroy,
+		Steps:                    datahubtesting.GlossaryTermRelationshipCloudTypesSteps(sourceID, relatedID),
+	})
+}
+
+// TestAcc_GlossaryTermRelationship_CloudTypeOnOSSMock covers the same path on
+// the mock, with its enum switched to open-source DataHub's, so it runs in CI.
+func TestAcc_GlossaryTermRelationship_CloudTypeOnOSSMock(t *testing.T) {
+	tg := datahubtesting.SetupTarget(t)
+	if tg.Kind != datahubtesting.TargetMock {
+		t.Skip("drives the mock's test-control endpoint")
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             datahubtesting.GlossaryTermRelationshipCheckDestroy,
+		Steps:                    datahubtesting.GlossaryTermRelationshipOSSEnumMockSteps("tfprovider-relossmock-source", "tfprovider-relossmock-related"),
+	})
+}
+
+// TestAcc_GlossaryTermRelationship_CloudTypeOnOSS asserts a Cloud-only
+// relationship type fails against open-source DataHub with the provider's
+// explanation. Runs only against a live OSS instance.
+func TestAcc_GlossaryTermRelationship_CloudTypeOnOSS(t *testing.T) {
+	tg := datahubtesting.SetupTarget(t)
+	tg.RequireOSS(t)
+	sourceID := tg.Name("tfprovider-relossfail-source")
+	relatedID := tg.Name("tfprovider-relossfail-related")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps:                    datahubtesting.GlossaryTermRelationshipCloudTypeUnsupportedSteps(sourceID, relatedID),
+	})
+}
+
 // TestAcc_GlossaryTermRelationship_FromVariable drives relationship_type from
 // an input variable rather than a literal, so the attribute is unknown during
 // the validate walk (the non-literal coverage the design checklist requires).
