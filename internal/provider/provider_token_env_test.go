@@ -36,7 +36,29 @@ func TestProvider_DatahubTokenFallback(t *testing.T) {
 	})
 }
 
-func TestProvider_MissingTokenNamesBothVariables(t *testing.T) {
+// The fallback applies only where 0.30.0 failed. An explicit gms_token,
+// even an empty one, is still used as is, so DATAHUB_TOKEN cannot change
+// which token a working configuration sends.
+func TestProvider_DatahubTokenDoesNotOverrideConfiguredToken(t *testing.T) {
+	server := datahubtesting.NewServer(t)
+	t.Setenv("DATAHUB_GMS_URL", server.URL)
+	t.Setenv("DATAHUB_GMS_TOKEN", "")
+	t.Setenv("DATAHUB_TOKEN", "test-token")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+provider "datahub" {
+  gms_token = ""
+}
+` + tokenEnvTagConfig,
+			ExpectError: regexp.MustCompile(`Missing DataHub GMS Token`),
+		}},
+	})
+}
+
+func TestProvider_MissingTokenErrorUnchanged(t *testing.T) {
 	server := datahubtesting.NewServer(t)
 	t.Setenv("DATAHUB_GMS_URL", server.URL)
 	t.Setenv("DATAHUB_GMS_TOKEN", "")
@@ -46,7 +68,7 @@ func TestProvider_MissingTokenNamesBothVariables(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config:      tokenEnvTagConfig,
-			ExpectError: regexp.MustCompile(`DATAHUB_TOKEN`),
+			ExpectError: regexp.MustCompile(`Missing DataHub GMS Token`),
 		}},
 	})
 }

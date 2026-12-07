@@ -293,7 +293,7 @@ func (p *datahubProvider) Configure(ctx context.Context, req provider.ConfigureR
 			path.Root("gms_token"),
 			"Missing DataHub GMS Token (DATAHUB_GMS_TOKEN)",
 			"The provider cannot create the DataHub API client because no GMS token was supplied. "+
-				"Set gms_token in the provider configuration, or the DATAHUB_GMS_TOKEN (or DATAHUB_TOKEN) environment variable."+
+				"Set gms_token in the provider configuration, or the DATAHUB_GMS_TOKEN environment variable."+
 				removedCLIConfigFallbackHint,
 		)
 	}
