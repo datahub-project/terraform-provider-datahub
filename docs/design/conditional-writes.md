@@ -44,7 +44,7 @@ A write carries the precondition in the per-aspect `headers` object of the colle
 
 ## The options surveyed
 
-Write shapes in this provider: (1) v3 collection POST after a client-side read (the nine writers in `aspectWriters`); (2) v3 JSON PATCH (unused today); (3) GraphQL mutations that read-modify-write server-side (`upsertStructuredProperties`, `addRelatedTerms`, `batchAddOwners`, `addGroupMembers`, `updateOrganizationDisplayPreferences`, `deleteOAuthAuthorizationServer`); (4) GraphQL mutations that rebuild a whole aspect from their input (`createForm`, `updatePolicy`, `upsertActionPipeline`, page templates and modules, data contracts, tests, connections, OAuth servers, executor pools, secrets, assignment rules, assertion monitors, `batchAssignRole`).
+Write shapes in this provider: (1) v3 collection POST after a client-side read (the nine writers in `aspectWriters`); (2) v3 JSON PATCH (unused today); (3) GraphQL mutations that read-modify-write server-side (`upsertStructuredProperties`, `addRelatedTerms`, `batchAddOwners`, `batchAddTags`/`batchRemoveTags`, `batchAddTerms`/`batchRemoveTerms`, `addGroupMembers`, `updateOrganizationDisplayPreferences`, `deleteOAuthAuthorizationServer`); (4) GraphQL mutations that rebuild a whole aspect from their input (`createForm`, `updatePolicy`, `upsertActionPipeline`, page templates and modules, data contracts, tests, connections, OAuth servers, executor pools, secrets, assignment rules, assertion monitors, `batchAssignRole`).
 
 | Option | Covers | A lost update becomes | Failure visibility | Verdict |
 |---|---|---|---|---|
@@ -91,7 +91,7 @@ The validator and the body `headers` exist from DataHub v0.14.0 (Cloud v0.3.5); 
 
 ## Follow-ons
 
-- The CAT-2568 keyed mutex on structured property assignments, `relatedTermLocks` and `globalSettingsLocks` stay: they guard GraphQL mutations that read-modify-write server-side, which no client precondition can reach. The exit for structured property assignments and entity ownership is v3 JSON PATCH keyed on the element's primary key. The exit for related terms and group membership (primitive URN arrays, no key, no template) is a conditional v3 read-modify-write through `writeAspects`, with the resolvers' referential checks reproduced client-side.
+- The CAT-2568 keyed mutex on structured property assignments, `relatedTermLocks`, `globalSettingsLocks` and `labelLocks` (tag and glossary term assignments) stay: they guard GraphQL mutations that read-modify-write server-side, which no client precondition can reach. The exit for structured property assignments and entity ownership is v3 JSON PATCH keyed on the element's primary key. The exit for related terms and group membership (primitive URN arrays, no key, no template) is a conditional v3 read-modify-write through `writeAspects`, with the resolvers' referential checks reproduced client-side.
 - `SetOrganizationDisplayPreferences`, `BatchAddOwners`/`RemoveOwner` and `AddGroupMember`/`RemoveGroupMember` are server-side read-modify-writes without a lock; they get interim keyed mutexes in a separate change.
 - Policy: move `UpsertPolicy` from `updatePolicy` to a conditional v3 write of `dataHubPolicyInfo`, deleting the write guard and enabling `actors.roles`.
 - Page template backup: write the backup entity through v3 with `"-1"` on its properties aspect, copying the live aspect as opaque JSON.

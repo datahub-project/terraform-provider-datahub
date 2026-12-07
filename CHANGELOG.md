@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`datahub-tf-extract enumerate --manifest` writes `manifest.json` next to `import.tf`**, listing each import block's address, URN, resource type, import ID and write-only attributes. Without the flag, `enumerate` writes the same files as before.
 
+- **New resources `datahub_entity_tags` and `datahub_entity_glossary_terms`** assign tags and glossary terms to config entities, the way `datahub_entity_ownership` assigns owners: one resource per entity, managing only the tags or terms it declares, so ones added in the DataHub UI survive apply and destroy. Import by entity URN adopts every tag or term then present. Tags can be assigned to glossary terms, glossary nodes, data products and groups; glossary terms to data products, the only config entity that carries them. Data assets are rejected at plan time.
+
 - **`datahub_metadata_test` has optional `schedule` (`DAILY` or `NONE`) and `mode` (`ACTIVE` or `INACTIVE`) attributes** for the test's batch run schedule and evaluation mode. Both are DataHub Cloud only and are sent only when set, so existing configurations are unchanged and keep working on OSS DataHub. While unset, the provider neither writes nor reads them, and removing one from the configuration stops managing it rather than resetting it.
 
 ### Security

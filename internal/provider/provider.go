@@ -435,6 +435,8 @@ func (p *datahubProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewDataProductResource,
 		NewDomainResource,
 		NewEntityOwnershipResource,
+		NewEntityTagsResource,
+		NewEntityGlossaryTermsResource,
 		NewGlossaryNodeResource,
 		NewGlossaryTermResource,
 		NewGlossaryTermRelationshipResource,

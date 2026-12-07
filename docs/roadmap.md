@@ -254,8 +254,8 @@ Several system-level singletons remain on the horizon (the rest of this category
 
 **Do not implement these as TF resources.** They enrich individual data assets (datasets, charts, dashboards, ML models) whose metadata is owned by ingestion or business users. Managing them in Terraform creates an apply-overwrites-UI loop that erodes catalog trust.
 
-**Tag assignments:** `addTag`, `addTags`, `batchAddTags`, `removeTag`, `batchRemoveTags`
-**Term assignments:** `addTerm`, `addTerms`, `batchAddTerms`, `removeTerm`, `batchRemoveTerms`
+**Tag assignments:** `addTag`, `addTags`, `batchAddTags`, `removeTag`, `batchRemoveTags` -- *on config entities the provider manages, `batchAddTags`/`batchRemoveTags` are shipped as `datahub_entity_tags`*; deny-listed on data assets.
+**Term assignments:** `addTerm`, `addTerms`, `batchAddTerms`, `removeTerm`, `batchRemoveTerms` -- *on config entities, `batchAddTerms`/`batchRemoveTerms` are shipped as `datahub_entity_glossary_terms`*; deny-listed on data assets.
 **Owner assignments:** `addOwner`, `addOwners`, `batchAddOwners`, `removeOwner`, `batchRemoveOwners` -- *on config entities the provider manages, the first two are shipped.* `datahub_entity_ownership` covers `batchAddOwners`/`removeOwner` for those; everything here remains deny-listed on data assets. See the Caveat below and the Category 2 row.
 **Domain assignments:** `setDomain`, `unsetDomain`, `batchSetDomain`
 **Data product assignments:** `batchSetDataProduct`, `batchAddToDataProducts`, `batchRemoveFromDataProducts`
@@ -272,6 +272,8 @@ Several system-level singletons remain on the horizon (the rest of this category
 **Caveat:** setting `ownership`, `domains` or **structured-property values** *on a config entity that the provider manages* (e.g. the domain itself, a glossary term, a data product) is legitimate — the deny-list applies to these aspects on *data assets* (datasets, charts, etc.).
 
 **Two of the three are now built on the strength of that Caveat**, which is worth recording because the sentence sat here for months reading like a hypothetical. `upsertStructuredProperties` became `datahub_structured_property_assignment` (Category 3), and `batchAddOwners` / `removeOwner` became `datahub_entity_ownership` (Category 2). Both enforce the split in code -- an explicit allowlist of config entity types, with data assets refused at plan time -- rather than relying on the practitioner having read this section. `domains` on a config entity remains the unbuilt third, reachable today only as the `domain` attribute on the individual resources that carry it.
+
+`datahub_entity_tags` and `datahub_entity_glossary_terms` follow `datahub_entity_ownership`: the same merge semantics, and its allowlist narrowed to the entity types that declare the aspect in `entity-registry.yml`. That leaves `glossaryTerm`, `glossaryNode`, `dataProduct` and `corpGroup` for tags, and only `dataProduct` for glossary terms; `domain`, `tag`, `form` and `dataHubIngestionSource` declare neither aspect.
 
 **Same caveat, now load-bearing for three aspects added in v2.1.0 (2026-08-05).** `updateDeprecation` and `updateDisplayProperties` are listed above under asset edits, and v2.1.0 added `deprecation` to **`domain`** and **`dataproduct`**, and `displayProperties` to **`glossaryTerm`** — all three config entities this provider already ships. Reading the list as a mutation ban would wrongly refuse them. They are in scope by the rule below, and deprecating a domain or a data product is platform lifecycle, not asset enrichment. See the Category 2 rows.
 
