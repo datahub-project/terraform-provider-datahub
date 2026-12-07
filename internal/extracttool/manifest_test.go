@@ -50,6 +50,7 @@ func TestRun_URNsFileAndManifest(t *testing.T) {
 		OutputDir:     outDir,
 		Types:         "datahub_tag,datahub_secret",
 		URNsFile:      urnsFile,
+		Manifest:      true,
 		SkipTerraform: true,
 	})
 	if err != nil {
@@ -162,5 +163,50 @@ func TestURNEntityType(t *testing.T) {
 		if got := urnEntityType(in); got != want {
 			t.Errorf("urnEntityType(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestRun_ManifestOnlyWithFlagAndNeverOverForeignFile(t *testing.T) {
+	srv := datahubtesting.NewServer(t)
+	client, err := datahub.NewClient(srv.URL, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := client.CreateTag(ctx, datahub.CreateTagInput{ID: "pii", Name: "pii"}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{GmsURL: srv.URL, GmsToken: "test-token", Types: "datahub_tag", SkipTerraform: true}
+
+	opts.OutputDir = t.TempDir()
+	if err := Run(ctx, opts); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(opts.OutputDir, "manifest.json")); !os.IsNotExist(err) {
+		t.Errorf("manifest.json written without --manifest (stat err %v)", err)
+	}
+
+	opts.OutputDir = t.TempDir()
+	opts.Manifest = true
+	foreign := filepath.Join(opts.OutputDir, "manifest.json")
+	if err := os.WriteFile(foreign, []byte(`{"name":"my-package"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, opts); err == nil {
+		t.Fatal("expected Run to refuse to replace a manifest.json it did not write")
+	}
+	if got := readFile(t, foreign); got != `{"name":"my-package"}` {
+		t.Errorf("foreign manifest.json was modified: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(opts.OutputDir, "import.tf")); !os.IsNotExist(err) {
+		t.Error("refusal should happen before anything is written")
+	}
+
+	// A manifest from an earlier run is ours to replace.
+	if err := os.WriteFile(foreign, []byte(`{"generator":"datahub-tf-extract","resources":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, opts); err != nil {
+		t.Fatalf("Run over its own manifest: %v", err)
 	}
 }

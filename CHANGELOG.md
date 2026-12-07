@@ -17,9 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`datahub-tf-extract targets` prints the import-target registry**, with `--json` for tooling: each importable resource type with its DataHub entity type, the attribute holding its URN, its import ID format, whether it can be enumerated, whether it is DataHub Cloud only, and its write-only attributes. Tools that build import blocks no longer need to hard-code each type's ID format.
 
-- **`datahub-tf-extract enumerate --urns-file FILE` limits the import to the listed URNs**, one per line. Listed URNs that match no enumerated resource are printed and recorded in the manifest.
+- **`datahub-tf-extract enumerate --urns-file FILE` limits the import to the listed URNs**, one per line. Listed URNs that match no enumerated resource are printed.
 
-- **`datahub-tf-extract enumerate` writes `manifest.json` next to `import.tf`**, listing each import block's address, URN, resource type, import ID and write-only attributes.
+- **`datahub-tf-extract enumerate --manifest` writes `manifest.json` next to `import.tf`**, listing each import block's address, URN, resource type, import ID and write-only attributes. Without the flag, `enumerate` writes the same files as before.
 
 ### Security
 

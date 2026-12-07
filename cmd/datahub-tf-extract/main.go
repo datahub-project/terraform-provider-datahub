@@ -10,13 +10,13 @@
 //	datahub-tf-extract enumerate [flags]
 //	datahub-tf-extract enumerate --output ./export
 //	datahub-tf-extract enumerate --output ./export --types datahub_secret,datahub_connection
-//	datahub-tf-extract enumerate --output ./export --urns-file urns.txt
+//	datahub-tf-extract enumerate --output ./export --urns-file urns.txt --manifest
 //	datahub-tf-extract targets --json
 //
 // The enumerate command:
 //  1. Enumerates all DataHub resources of each registered type.
-//  2. Writes import.tf with one import block per resource, and manifest.json
-//     mapping each block to its URN.
+//  2. Writes import.tf with one import block per resource (and, with
+//     --manifest, manifest.json mapping each block to its URN).
 //  3. Runs terraform plan -generate-config-out to generate resource blocks.
 //  4. Post-processes the generated config (WriteOnly attribute stubs, platform hints).
 //  5. Writes variables.tf for any sensitive values and IMPORT_README.md.
@@ -68,6 +68,7 @@ func runEnumerate(args []string) {
 	skipTF := fs.Bool("skip-terraform", false, "Write import.tf only; skip terraform init/plan steps")
 	skipVal := fs.Bool("skip-validation", false, "Skip final terraform plan validation")
 	urnsFile := fs.String("urns-file", "", "File of URNs (one per line) to restrict the import to")
+	manifest := fs.Bool("manifest", false, "Also write manifest.json mapping each import block to its URN")
 	_ = fs.Parse(args)
 
 	opts := extracttool.Options{
@@ -77,6 +78,7 @@ func runEnumerate(args []string) {
 		SkipTerraform:   *skipTF,
 		SkipValidation:  *skipVal,
 		URNsFile:        *urnsFile,
+		Manifest:        *manifest,
 	}
 
 	if err := extracttool.Run(context.Background(), opts); err != nil {
@@ -111,6 +113,8 @@ enumerate flags:
   --skip-terraform        Write import.tf only; skip terraform init/plan
   --skip-validation       Skip final terraform plan validation
   --urns-file string      File of URNs (one per line, # comments) to restrict the import to
+  --manifest              Also write manifest.json (address, URN, import ID, write-only
+                          attributes of each import block)
 
 targets flags:
   --json                  Print as JSON (resource_type, entity_type, urn_attribute,
@@ -119,7 +123,7 @@ targets flags:
 Example:
   datahub-tf-extract enumerate --output ./export
   datahub-tf-extract enumerate --output ./export --types datahub_secret,datahub_connection
-  datahub-tf-extract enumerate --output ./export --urns-file urns.txt
+  datahub-tf-extract enumerate --output ./export --urns-file urns.txt --manifest
   datahub-tf-extract targets --json
 `)
 }

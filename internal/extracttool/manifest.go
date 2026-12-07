@@ -14,6 +14,9 @@ import (
 // Manifest is written to manifest.json beside import.tf so that tooling can
 // map each import block back to its DataHub URN without parsing HCL.
 type Manifest struct {
+	// Generator marks the file as written by this tool, so a later run only
+	// ever replaces a manifest it wrote itself.
+	Generator string          `json:"generator"`
 	Resources []ManifestEntry `json:"resources"`
 	// UnmatchedURNs lists the --urns-file entries that no enumerated resource
 	// matched: absent from DataHub, of a type that cannot be enumerated, or
@@ -31,7 +34,7 @@ type ManifestEntry struct {
 }
 
 func buildManifest(results []enumResult, unmatched []string) Manifest {
-	m := Manifest{Resources: []ManifestEntry{}, UnmatchedURNs: unmatched}
+	m := Manifest{Generator: manifestGenerator, Resources: []ManifestEntry{}, UnmatchedURNs: unmatched}
 	if m.UnmatchedURNs == nil {
 		m.UnmatchedURNs = []string{}
 	}
@@ -51,6 +54,29 @@ func buildManifest(results []enumResult, unmatched []string) Manifest {
 		}
 	}
 	return m
+}
+
+const manifestGenerator = "datahub-tf-extract"
+
+// checkManifestWritable refuses to proceed when path holds a file this tool
+// did not write. It runs before enumeration, so a refusal leaves the output
+// directory untouched.
+func checkManifestWritable(path string) error {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking for existing %s: %w", path, err)
+	}
+	var existing struct {
+		Generator string `json:"generator"`
+	}
+	if json.Unmarshal(b, &existing) != nil || existing.Generator != manifestGenerator {
+		return fmt.Errorf("%s exists and was not written by datahub-tf-extract; move it aside "+
+			"(or use a fresh --output directory) and re-run", path)
+	}
+	return nil
 }
 
 func writeManifest(path string, m Manifest) error {

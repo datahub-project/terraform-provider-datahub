@@ -52,6 +52,10 @@ type Options struct {
 	// the import to. Enumeration still runs, so a URN is only imported when
 	// it exists and its type can be enumerated.
 	URNsFile string
+
+	// Manifest writes manifest.json beside import.tf. It is opt-in so that a
+	// run without it writes exactly the files earlier releases wrote.
+	Manifest bool
 }
 
 // typeSet parses a comma-separated type filter into a set. Empty means all types.
@@ -82,6 +86,13 @@ func Run(ctx context.Context, opts Options) error {
 				"remove it (or use a fresh --output directory) and re-run", genPath)
 		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("checking for existing generated.tf: %w", err)
+		}
+	}
+
+	manifestPath := filepath.Join(opts.OutputDir, "manifest.json")
+	if opts.Manifest {
+		if err := checkManifestWritable(manifestPath); err != nil {
+			return err
 		}
 	}
 
@@ -201,13 +212,15 @@ func Run(ctx context.Context, opts Options) error {
 	if err := os.WriteFile(importTFPath, importTFContent, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", importTFPath, err)
 	}
-	fmt.Printf("Wrote %s (%d import blocks)\n", importTFPath, totalImports)
-
-	manifestPath := filepath.Join(opts.OutputDir, "manifest.json")
-	if err := writeManifest(manifestPath, buildManifest(results, unmatched)); err != nil {
-		return fmt.Errorf("writing %s: %w", manifestPath, err)
+	if opts.Manifest {
+		fmt.Printf("Wrote %s (%d import blocks)\n", importTFPath, totalImports)
+		if err := writeManifest(manifestPath, buildManifest(results, unmatched)); err != nil {
+			return fmt.Errorf("writing %s: %w", manifestPath, err)
+		}
+		fmt.Printf("Wrote %s\n\n", manifestPath)
+	} else {
+		fmt.Printf("Wrote %s (%d import blocks)\n\n", importTFPath, totalImports)
 	}
-	fmt.Printf("Wrote %s\n\n", manifestPath)
 
 	// Write .gitignore for terraform.tfvars.
 	gitignorePath := filepath.Join(opts.OutputDir, ".gitignore")

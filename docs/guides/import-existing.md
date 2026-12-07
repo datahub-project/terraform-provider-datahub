@@ -66,7 +66,7 @@ datahub-tf-extract enumerate --output ./import
 This command:
 
 1. Connects to DataHub and lists all resources of each supported type.
-2. Writes `import.tf` with one `import {}` block per resource, and `manifest.json` listing each block's address, URN, resource type, import ID and write-only attributes.
+2. Writes `import.tf` with one `import {}` block per resource.
 3. Runs `terraform init` and `terraform plan -generate-config-out=generated.tf` to generate the resource blocks.
 4. Post-processes `generated.tf` to handle write-only attributes (see below).
 5. Writes `variables.tf` for any sensitive values that cannot be recovered from state.
@@ -84,7 +84,9 @@ To limit the import to specific entities, list their URNs in a file, one per lin
 datahub-tf-extract enumerate --output ./import --urns-file urns.txt
 ```
 
-Enumeration still runs, so a listed URN is imported only if it exists and its type can be enumerated. Listed URNs that match nothing are printed and recorded under `unmatched_urns` in `manifest.json`.
+Enumeration still runs, so a listed URN is imported only if it exists and its type can be enumerated. Listed URNs that match nothing are printed.
+
+Add `--manifest` to also write `manifest.json` next to `import.tf`. It lists each import block's address, URN, resource type, import ID and write-only attributes, plus any `--urns-file` entries that matched nothing (`unmatched_urns`), so tooling can map the blocks back to URNs without parsing HCL. The tool only replaces a `manifest.json` it wrote itself; if another file of that name is in the output directory, it stops before enumerating.
 
 To write `import.tf` only without running terraform (useful for inspecting URN enumeration):
 
