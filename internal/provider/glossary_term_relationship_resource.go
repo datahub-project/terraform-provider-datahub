@@ -150,11 +150,9 @@ func (r *glossaryTermRelationshipResource) Schema(_ context.Context, _ resource.
 					glossaryTermURNValidator{},
 				},
 			},
-			// The newInProviderNote covers the Cloud-only values, not the
-			// attribute: isA and hasA predate it and work on every instance.
 			"relationship_type": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: newInProviderNote("v0.31.0") + "The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` (the source term inherits from the related term; \"Inherits\" in the UI) or `hasA` (the source term contains the related term; \"Contains\" in the UI) on every instance, plus `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` and `hasValue` on DataHub Cloud (see **Relationship types** above). Changing this forces a new resource.",
+				MarkdownDescription: "The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` or `hasA` on every instance; `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` or `hasValue` on DataHub Cloud only (added in provider v0.31.0). See **Relationship types** above. Changing this forces a new resource.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},

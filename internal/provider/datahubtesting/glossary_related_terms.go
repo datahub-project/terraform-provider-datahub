@@ -22,14 +22,39 @@ var mockCloudRelationshipFields = map[string]string{
 	"hasValue":     "values",
 }
 
-// isMockTermRelationshipType reports whether the mock's TermRelationshipType
-// enum has the value. The mock simulates DataHub Cloud, so it has all seven.
-func isMockTermRelationshipType(relationshipType string) bool {
-	if relationshipType == "isA" || relationshipType == "hasA" {
-		return true
+// termRelationshipTypeRejection returns graphql-java's variable-coercion error
+// for a value the mock's TermRelationshipType enum lacks, or "" if it has it.
+// The mock simulates DataHub Cloud, which has all seven, unless
+// ossRelationshipTypes leaves only isA and hasA.
+func (s *mockServer) termRelationshipTypeRejection(relationshipType string) string {
+	s.mu.Lock()
+	oss := s.ossRelationshipTypes
+	s.mu.Unlock()
+	_, cloudOnly := mockCloudRelationshipFields[relationshipType]
+	if relationshipType == "isA" || relationshipType == "hasA" || (cloudOnly && !oss) {
+		return ""
 	}
-	_, ok := mockCloudRelationshipFields[relationshipType]
-	return ok
+	return fmt.Sprintf("Variable 'input' has an invalid value: Invalid input for enum "+
+		"'TermRelationshipType'. No value found for name '%s'", relationshipType)
+}
+
+// handleOSSRelationshipTypes serves /test-control/oss-relationship-types:
+// POST makes the enum open-source DataHub's (isA and hasA only), DELETE
+// restores Cloud's. Stored lists are untouched, as on an OSS instance whose
+// glossary was written by YAML ingestion.
+func (s *mockServer) handleOSSRelationshipTypes(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch r.Method {
+	case http.MethodPost:
+		s.ossRelationshipTypes = true
+	case http.MethodDelete:
+		s.ossRelationshipTypes = false
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // relatedList returns the term's list for a relationship type (nil if never
@@ -123,10 +148,9 @@ func (s *mockServer) handleAddRelatedTerms(w http.ResponseWriter, variables map[
 	const mutationName = "addRelatedTerms"
 	urn, termURNs, relationshipType := relatedTermsInput(variables)
 
-	if !isMockTermRelationshipType(relationshipType) {
+	if msg := s.termRelationshipTypeRejection(relationshipType); msg != "" {
 		// The real server rejects this during enum coercion, before the resolver.
-		relatedTermsGraphQLError(w, mutationName,
-			fmt.Sprintf("Invalid value '%s' for enum 'TermRelationshipType'", relationshipType))
+		relatedTermsGraphQLError(w, mutationName, msg)
 		return
 	}
 
@@ -182,9 +206,8 @@ func (s *mockServer) handleRemoveRelatedTerms(w http.ResponseWriter, variables m
 	const mutationName = "removeRelatedTerms"
 	urn, termURNs, relationshipType := relatedTermsInput(variables)
 
-	if !isMockTermRelationshipType(relationshipType) {
-		relatedTermsGraphQLError(w, mutationName,
-			fmt.Sprintf("Invalid value '%s' for enum 'TermRelationshipType'", relationshipType))
+	if msg := s.termRelationshipTypeRejection(relationshipType); msg != "" {
+		relatedTermsGraphQLError(w, mutationName, msg)
 		return
 	}
 

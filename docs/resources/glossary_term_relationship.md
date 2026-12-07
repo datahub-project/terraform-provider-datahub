@@ -106,9 +106,7 @@ resource "datahub_glossary_term_relationship" "email_related_to_sensitive" {
 ### Required
 
 - `related_term_urn` (String) URN of the related glossary term -- for example, the term being inherited from (`isA`), contained (`hasA`) or associated with (`isRelatedTo`). Changing this forces a new resource.
-- `relationship_type` (String) **Added in provider v0.31.0.** Requires a DataHub release that supports it; see the v0.31.0 release notes. Configuring it against an older instance fails with a clear error, and leaving it unset is always safe.
-
-The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` (the source term inherits from the related term; "Inherits" in the UI) or `hasA` (the source term contains the related term; "Contains" in the UI) on every instance, plus `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` and `hasValue` on DataHub Cloud (see **Relationship types** above). Changing this forces a new resource.
+- `relationship_type` (String) The relationship type, verbatim from DataHub's `TermRelationshipType` enum: `isA` or `hasA` on every instance; `isRelatedTo`, `synonymOf`, `antonymOf`, `translatesTo` or `hasValue` on DataHub Cloud only (added in provider v0.31.0). See **Relationship types** above. Changing this forces a new resource.
 - `term_urn` (String) URN of the source glossary term -- for example, the term that inherits from or contains the related term. The edge is stored on this term. Changing this forces a new resource.
 
 ### Read-Only

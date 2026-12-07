@@ -363,9 +363,9 @@ func TestGetRelatedTerms(t *testing.T) {
 		if rel == nil {
 			t.Fatal("expected non-nil RelatedTerms for an existing term")
 		}
-		for relType, list := range rel.lists {
-			if len(list) != 0 {
-				t.Fatalf("expected no edges, got %s: %v", relType, list)
+		for _, relType := range TermRelationshipTypes() {
+			if mustHave(t, rel, relType, rtRelatedURN) {
+				t.Fatalf("expected no edges, got a %s edge", relType)
 			}
 		}
 	})
@@ -381,13 +381,13 @@ func TestGetRelatedTerms(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetRelatedTerms: %v", err)
 		}
-		if !rel.Has(TermRelationshipIsA, rtRelatedURN) {
+		if !mustHave(t, rel, TermRelationshipIsA, rtRelatedURN) {
 			t.Error("isA edge missing from parse")
 		}
-		if !rel.Has(TermRelationshipHasA, "urn:li:glossaryTerm:component") {
+		if !mustHave(t, rel, TermRelationshipHasA, "urn:li:glossaryTerm:component") {
 			t.Error("hasA edge missing from parse")
 		}
-		if rel.Has(TermRelationshipIsA, "urn:li:glossaryTerm:component") {
+		if mustHave(t, rel, TermRelationshipIsA, "urn:li:glossaryTerm:component") {
 			t.Error("hasA target leaked into the isA list")
 		}
 	})
@@ -436,6 +436,22 @@ func TestGetRelatedTerms(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "parsing glossaryRelatedTerms response") {
 			t.Errorf("unexpected error for malformed body: %v", err)
+		}
+	})
+
+	t.Run("malformed_list_fails_only_its_own_type", func(t *testing.T) {
+		// A malformed Cloud list must not fail reads or deletes of isA/hasA edges.
+		body := `{"urn":"` + rtSourceURN + `","glossaryRelatedTerms":{"value":{` +
+			`"isRelatedTerms":["` + rtRelatedURN + `"],"values":{"unexpected":true}}}}`
+		mock := &relatedTermsMockServer{entityStatus: http.StatusOK, entityBody: body}
+		c := newRelatedTermsClient(t, mock)
+
+		exists, err := c.RelatedTermExists(ctx, rtSourceURN, TermRelationshipIsA, rtRelatedURN)
+		if err != nil || !exists {
+			t.Fatalf("isA read = (%v, %v), want (true, nil)", exists, err)
+		}
+		if _, err := c.RelatedTermExists(ctx, rtSourceURN, TermRelationshipHasValue, rtRelatedURN); err == nil {
+			t.Fatal("hasValue read of a malformed values list: expected an error, got nil")
 		}
 	})
 }
@@ -518,7 +534,7 @@ func TestCloudRelationshipTypes(t *testing.T) {
 				t.Fatalf("GetRelatedTerms: %v", err)
 			}
 			for _, other := range TermRelationshipTypes() {
-				if got, want := rel.Has(other, rtRelatedURN), other == relType; got != want {
+				if got, want := mustHave(t, rel, other, rtRelatedURN), other == relType; got != want {
 					t.Errorf("Has(%s) = %v after adding a %s edge, want %v", other, got, relType, want)
 				}
 			}
@@ -564,9 +580,6 @@ func TestCloudRelationshipTypes(t *testing.T) {
 		}
 		if typeErr.RelationshipType != TermRelationshipIsRelatedTo {
 			t.Errorf("RelationshipType = %q, want %q", typeErr.RelationshipType, TermRelationshipIsRelatedTo)
-		}
-		if !errors.Is(err, ErrFieldUnsupportedByInstance) {
-			t.Error("expected errors.Is(err, ErrFieldUnsupportedByInstance)")
 		}
 		if !strings.Contains(err.Error(), serverMsg) {
 			t.Errorf("server message not preserved: %v", err)
@@ -619,4 +632,30 @@ func TestCloudRelationshipTypes(t *testing.T) {
 			}
 		})
 	}
+
+	for name, msg := range map[string]string{
+		"rejection_of_another_enum":    "Variable 'input' has an invalid value: Invalid input for enum 'OtherEnum'. No value found for name 'isRelatedTo'",
+		"enum_named_without_rejection": "Failed to update TermRelationshipType isRelatedTo edge on " + rtSourceURN,
+	} {
+		t.Run("not_translated_"+name, func(t *testing.T) {
+			mock := &relatedTermsMockServer{mutationErr: msg}
+			c := newRelatedTermsClient(t, mock)
+
+			err := c.AddRelatedTerm(ctx, rtSourceURN, TermRelationshipIsRelatedTo, rtRelatedURN)
+			var typeErr *UnsupportedRelationshipTypeError
+			if err == nil || errors.As(err, &typeErr) {
+				t.Fatalf("got %v, want an untranslated error", err)
+			}
+		})
+	}
+}
+
+// mustHave calls Has and fails the test on a decode error.
+func mustHave(t *testing.T, rel *RelatedTerms, relationshipType, relatedTermURN string) bool {
+	t.Helper()
+	ok, err := rel.Has(relationshipType, relatedTermURN)
+	if err != nil {
+		t.Fatalf("Has(%s): %v", relationshipType, err)
+	}
+	return ok
 }

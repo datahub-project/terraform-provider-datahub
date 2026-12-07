@@ -6,6 +6,7 @@ package datahubtesting
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
 
@@ -182,11 +183,8 @@ func GlossaryTermRelationshipCloudTypesSteps(sourceID, relatedID string) []resou
 	}
 }
 
-// GlossaryTermRelationshipCloudTypeUnsupportedSteps asserts that a Cloud-only
-// relationship type applied against open-source DataHub fails with the
-// provider's explanation rather than a raw enum-coercion error.
-func GlossaryTermRelationshipCloudTypeUnsupportedSteps(sourceID, relatedID string) []resource.TestStep {
-	cfg := providerBlock + fmt.Sprintf(`
+func glossaryTermRelationshipIsRelatedToConfig(sourceID, relatedID string) string {
+	return providerBlock + fmt.Sprintf(`
 resource "datahub_glossary_term" "source" {
   term_id = %q
   name    = "Customer"
@@ -203,11 +201,49 @@ resource "datahub_glossary_term_relationship" "test" {
   related_term_urn  = datahub_glossary_term.related.urn
 }
 `, sourceID, relatedID)
+}
 
+var unsupportedIsRelatedTo = regexp.MustCompile(`does\s+not\s+support\s+relationship_type\s+"isRelatedTo"`)
+
+// GlossaryTermRelationshipCloudTypeUnsupportedSteps asserts that a Cloud-only
+// relationship type applied against open-source DataHub fails with the
+// provider's explanation rather than a raw enum-coercion error.
+func GlossaryTermRelationshipCloudTypeUnsupportedSteps(sourceID, relatedID string) []resource.TestStep {
 	return []resource.TestStep{
 		{
+			Config:      glossaryTermRelationshipIsRelatedToConfig(sourceID, relatedID),
+			ExpectError: unsupportedIsRelatedTo,
+		},
+	}
+}
+
+// GlossaryTermRelationshipOSSEnumMockSteps switches the mock's enum to OSS's to
+// check that a create is refused and that destroying an existing edge points
+// to terraform state rm. Mock only.
+func GlossaryTermRelationshipOSSEnumMockSteps(sourceID, relatedID string) []resource.TestStep {
+	cfg := glossaryTermRelationshipIsRelatedToConfig(sourceID, relatedID)
+	ossOn := func() { mockControl(http.MethodPost, "/test-control/oss-relationship-types") }
+	ossOff := func() { mockControl(http.MethodDelete, "/test-control/oss-relationship-types") }
+	return []resource.TestStep{
+		{
+			PreConfig:   ossOn,
 			Config:      cfg,
-			ExpectError: regexp.MustCompile(`does\s+not\s+support\s+relationship_type\s+"isRelatedTo"`),
+			ExpectError: unsupportedIsRelatedTo,
+		},
+		{
+			PreConfig: ossOff,
+			Config:    cfg,
+		},
+		{
+			PreConfig:   ossOn,
+			Config:      cfg,
+			Destroy:     true,
+			ExpectError: regexp.MustCompile(`terraform\s+state\s+rm`),
+		},
+		{
+			PreConfig: ossOff,
+			Config:    cfg,
+			PlanOnly:  true,
 		},
 	}
 }

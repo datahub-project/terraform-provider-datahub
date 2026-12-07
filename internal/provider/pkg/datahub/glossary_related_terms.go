@@ -94,8 +94,6 @@ func (e *UnsupportedRelationshipTypeError) Error() string {
 	)
 }
 
-func (e *UnsupportedRelationshipTypeError) Unwrap() error { return ErrFieldUnsupportedByInstance }
-
 // enumRejectionPhrases are graphql-java's wordings for a value its enum does
 // not have: "Invalid input for enum 'X'. No value found for name 'v'" when the
 // value arrives as a variable (as ours do), and "... is not a valid 'X'" when it
@@ -230,7 +228,11 @@ func (c *Client) RemoveRelatedTerm(ctx context.Context, termURN, relationshipTyp
 	if err != nil {
 		return err
 	}
-	if rel == nil || !rel.Has(relationshipType, relatedTermURN) {
+	exists, err := rel.Has(relationshipType, relatedTermURN)
+	if err != nil {
+		return err
+	}
+	if !exists {
 		return nil // source term or edge already gone
 	}
 
@@ -238,24 +240,43 @@ func (c *Client) RemoveRelatedTerm(ctx context.Context, termURN, relationshipTyp
 }
 
 // RelatedTerms is the read-shape of a glossary term's glossaryRelatedTerms
-// aspect: the related terms stored for each relationship type, keyed by type.
+// aspect. Each list is decoded only when asked about, so a list one
+// relationship type uses cannot fail reads of the others.
 type RelatedTerms struct {
-	lists map[string][]string
+	termURN string
+	fields  map[string]json.RawMessage
 }
 
 // Has reports whether the given edge is present.
-func (r *RelatedTerms) Has(relationshipType, relatedTermURN string) bool {
+func (r *RelatedTerms) Has(relationshipType, relatedTermURN string) (bool, error) {
 	if r == nil {
-		return false
+		return false, nil
 	}
-	return slices.Contains(r.lists[relationshipType], relatedTermURN)
+	field := aspectFieldFor(relationshipType)
+	raw, ok := r.fields[field]
+	if field == "" || !ok {
+		return false, nil
+	}
+	var urns []string
+	if err := json.Unmarshal(raw, &urns); err != nil {
+		return false, fmt.Errorf("parsing glossaryRelatedTerms.%s for %s: %w", field, r.termURN, err)
+	}
+	return slices.Contains(urns, relatedTermURN), nil
+}
+
+func aspectFieldFor(relationshipType string) string {
+	for _, t := range termRelationshipTypes {
+		if t.name == relationshipType {
+			return t.aspectField
+		}
+	}
+	return ""
 }
 
 // glossaryRelatedTermsEntity is the OpenAPI v3 response shape for
 // GET /openapi/v3/entity/glossaryterm/{urn}, restricted to the
-// glossaryRelatedTerms aspect. The aspect's fields are decoded by name from
-// termRelationshipTypes; a list the instance does not have is simply absent
-// from the JSON, so this is safe on open-source DataHub.
+// glossaryRelatedTerms aspect. A list the instance does not have is simply
+// absent from the JSON, so this is safe on open-source DataHub.
 type glossaryRelatedTermsEntity struct {
 	URN          string `json:"urn"`
 	RelatedTerms *struct {
@@ -300,20 +321,9 @@ func (c *Client) GetRelatedTerms(ctx context.Context, termURN string) (*RelatedT
 		return nil, fmt.Errorf("parsing glossaryRelatedTerms response: %w", err)
 	}
 
-	out := &RelatedTerms{lists: map[string][]string{}}
-	if entity.RelatedTerms == nil {
-		return out, nil
-	}
-	for _, t := range termRelationshipTypes {
-		raw, ok := entity.RelatedTerms.Value[t.aspectField]
-		if !ok {
-			continue
-		}
-		var urns []string
-		if err := json.Unmarshal(raw, &urns); err != nil {
-			return nil, fmt.Errorf("parsing glossaryRelatedTerms.%s for %s: %w", t.aspectField, termURN, err)
-		}
-		out.lists[t.name] = urns
+	out := &RelatedTerms{termURN: termURN}
+	if entity.RelatedTerms != nil {
+		out.fields = entity.RelatedTerms.Value
 	}
 	return out, nil
 }
@@ -326,5 +336,5 @@ func (c *Client) RelatedTermExists(ctx context.Context, termURN, relationshipTyp
 	if err != nil {
 		return false, err
 	}
-	return rel.Has(relationshipType, relatedTermURN), nil
+	return rel.Has(relationshipType, relatedTermURN)
 }
