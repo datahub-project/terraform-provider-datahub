@@ -47,6 +47,20 @@ func TestAcc_MetadataTest_Lifecycle(t *testing.T) {
 	})
 }
 
+// TestAcc_MetadataTest_ScheduleMode covers schedule and mode, which only
+// DataHub Cloud accepts.
+func TestAcc_MetadataTest_ScheduleMode(t *testing.T) {
+	tg := datahubtesting.SetupTarget(t)
+	tg.RequireCloud(t)
+	testID := tg.Name("tfprovider-mdtest-sched")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             datahubtesting.MetadataTestCheckDestroy,
+		Steps:                    datahubtesting.MetadataTestScheduleModeSteps(testID),
+	})
+}
+
 // TestAcc_MetadataTest_UnknownDefinition feeds definition_json from another
 // resource's computed output, so it is unknown during the create plan. A
 // literal config can never produce unknown, which is how this bug class

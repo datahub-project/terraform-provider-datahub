@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/datahub-project/terraform-provider-datahub/internal/provider/pkg/datahub"
@@ -39,6 +40,8 @@ type metadataTestResourceModel struct {
 	Category       types.String         `tfsdk:"category"`
 	Description    types.String         `tfsdk:"description"`
 	DefinitionJSON jsontypes.Normalized `tfsdk:"definition_json"`
+	Schedule       types.String         `tfsdk:"schedule"`
+	Mode           types.String         `tfsdk:"mode"`
 }
 
 // NewMetadataTestResource returns a new datahub_metadata_test resource.
@@ -73,9 +76,12 @@ func (r *metadataTestResource) Schema(_ context.Context, _ resource.SchemaReques
 			"`datahub_metadata_test_validation` data source (Cloud only).\n\n" +
 			"Requires the `MANAGE_TESTS` privilege (\"Manage Tests\" platform privilege).\n\n" +
 			"## Full-aspect ownership\n\n" +
-			"This resource owns the whole `testInfo` aspect. `updateTest` rebuilds the aspect from " +
-			"the mutation input, so anything set outside Terraform -- including a run schedule or " +
-			"status configured in the DataHub Cloud UI -- is reset on the next apply.\n\n" +
+			"This resource owns the whole `testInfo` aspect apart from the run schedule and status. " +
+			"`updateTest` rebuilds the aspect from the mutation input, so a description set outside " +
+			"Terraform is cleared on the next apply. The schedule and status are managed only once " +
+			"`schedule` or `mode` is set: until then the provider leaves them out of every write. " +
+			"Current DataHub Cloud releases keep a stored schedule and status when an update leaves " +
+			"them out; older releases reset them to their defaults (`DAILY`, `ACTIVE`).\n\n" +
 			"## URN\n\n" +
 			"The URN is `urn:li:test:<test_id>` (deterministic, matching the Python SDK's `TestUrn`). " +
 			"When `test_id` is omitted the provider derives `<sanitized-name>-<hash>` client-side, " +
@@ -135,6 +141,26 @@ func (r *metadataTestResource) Schema(_ context.Context, _ resource.SchemaReques
 					"(entity `types` plus optional `conditions`), a `rules` block with the conditions entities must " +
 					"pass, and an optional `actions` block. Build it with `jsonencode({...})`. Compared by JSON " +
 					"semantic equality, so formatting/key-order differences do not produce spurious plan diffs.",
+			},
+			"schedule": schema.StringAttribute{
+				Optional:   true,
+				Validators: []validator.String{enumString("DAILY", "NONE")},
+				MarkdownDescription: newInProviderNote("v0.31.0") +
+					"Batch run schedule (`testInfo.schedule.interval`): `DAILY` runs the test in the " +
+					"nightly batch, `NONE` evaluates it only on demand. **DataHub Cloud only**; " +
+					"OSS DataHub rejects the write. When unset the provider never sends or reads the " +
+					"schedule, and DataHub's default (`DAILY`) applies. Removing it from the " +
+					"configuration stops managing the schedule; it does not reset it.",
+			},
+			"mode": schema.StringAttribute{
+				Optional:   true,
+				Validators: []validator.String{enumString("ACTIVE", "INACTIVE")},
+				MarkdownDescription: newInProviderNote("v0.31.0") +
+					"Evaluation mode (`testInfo.status.mode`): `ACTIVE` evaluates the test on save and in " +
+					"scheduled runs, `INACTIVE` pauses it. **DataHub Cloud only**; OSS DataHub rejects " +
+					"the write. When unset the provider never sends or reads the mode, and a new test is " +
+					"active. Removing it from the configuration stops managing the mode; it does not " +
+					"reset it.",
 			},
 		},
 	}
@@ -247,6 +273,8 @@ func (r *metadataTestResource) buildInput(plan *metadataTestResourceModel, exist
 		Category:       category,
 		Description:    strVal(plan.Description),
 		DefinitionJSON: definition,
+		Schedule:       stringPtrIfSet(plan.Schedule),
+		Mode:           stringPtrIfSet(plan.Mode),
 	}, testID
 }
 
@@ -305,6 +333,15 @@ func (r *metadataTestResource) Read(ctx context.Context, req resource.ReadReques
 	} else {
 		state.DefinitionJSON = jsontypes.NewNormalizedNull()
 	}
+	// Schedule and mode are only read back once configured, so a test imported
+	// or created without them never shows a diff for a value it does not manage.
+	// An absent field is DataHub's default.
+	if !state.Schedule.IsNull() {
+		state.Schedule = types.StringValue(valueOrDefault(info.Schedule, "DAILY"))
+	}
+	if !state.Mode.IsNull() {
+		state.Mode = types.StringValue(valueOrDefault(info.Mode, "ACTIVE"))
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -348,4 +385,19 @@ func (r *metadataTestResource) ImportState(ctx context.Context, req resource.Imp
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), testID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("test_id"), testID)...)
+}
+
+func stringPtrIfSet(v types.String) *string {
+	if v.IsNull() || v.IsUnknown() {
+		return nil
+	}
+	s := v.ValueString()
+	return &s
+}
+
+func valueOrDefault(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
 }

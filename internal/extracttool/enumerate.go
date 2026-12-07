@@ -33,7 +33,8 @@ type Options struct {
 	// GmsURL is the DataHub GMS URL. Defaults to DATAHUB_GMS_URL env var.
 	GmsURL string
 
-	// GmsToken is the DataHub GMS token. Defaults to DATAHUB_GMS_TOKEN env var.
+	// GmsToken is the DataHub GMS token. Defaults to DATAHUB_GMS_TOKEN, then
+	// DATAHUB_TOKEN.
 	GmsToken string
 
 	// ProviderVersion is the CLI version string (from ldflags), used to set the
@@ -115,7 +116,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	gmsToken := opts.GmsToken
 	if gmsToken == "" {
-		gmsToken = os.Getenv("DATAHUB_GMS_TOKEN")
+		gmsToken = datahub.TokenFromEnv()
 	}
 
 	client, err := datahub.NewClient(gmsURL, gmsToken)

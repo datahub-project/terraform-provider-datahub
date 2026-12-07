@@ -8,7 +8,7 @@ description: |-
   The entity type and its create/update/delete API exist on both OSS DataHub and DataHub Cloud, but the evaluation engine is DataHub Cloud only: on OSS the definition is stored verbatim (and unvalidated) and nothing runs it, and the OSS UI has no management page for tests. On DataHub Cloud the server validates the definition when this resource is created or updated, and rejects an invalid one with the validation messages. To catch an invalid definition at terraform plan instead, feed it through the datahub_metadata_test_validation data source (Cloud only).
   Requires the MANAGE_TESTS privilege ("Manage Tests" platform privilege).
   Full-aspect ownership
-  This resource owns the whole testInfo aspect. updateTest rebuilds the aspect from the mutation input, so anything set outside Terraform -- including a run schedule or status configured in the DataHub Cloud UI -- is reset on the next apply.
+  This resource owns the whole testInfo aspect apart from the run schedule and status. updateTest rebuilds the aspect from the mutation input, so a description set outside Terraform is cleared on the next apply. The schedule and status are managed only once schedule or mode is set: until then the provider leaves them out of every write. Current DataHub Cloud releases keep a stored schedule and status when an update leaves them out; older releases reset them to their defaults (DAILY, ACTIVE).
   URN
   The URN is urn:li:test:<test_id> (deterministic, matching the Python SDK's TestUrn). When test_id is omitted the provider derives <sanitized-name>-<hash> client-side, because the server would otherwise mint a random UUID. ImportState accepts either the full URN or a bare test_id, so UUID-suffixed tests created via the DataHub Cloud UI can be adopted.
   Delete behavior
@@ -29,7 +29,7 @@ Requires the `MANAGE_TESTS` privilege ("Manage Tests" platform privilege).
 
 ## Full-aspect ownership
 
-This resource owns the whole `testInfo` aspect. `updateTest` rebuilds the aspect from the mutation input, so anything set outside Terraform -- including a run schedule or status configured in the DataHub Cloud UI -- is reset on the next apply.
+This resource owns the whole `testInfo` aspect apart from the run schedule and status. `updateTest` rebuilds the aspect from the mutation input, so a description set outside Terraform is cleared on the next apply. The schedule and status are managed only once `schedule` or `mode` is set: until then the provider leaves them out of every write. Current DataHub Cloud releases keep a stored schedule and status when an update leaves them out; older releases reset them to their defaults (`DAILY`, `ACTIVE`).
 
 ## URN
 
@@ -86,6 +86,12 @@ resource "datahub_metadata_test" "prod_datasets_have_owners" {
 ### Optional
 
 - `description` (String) Human-readable description of what this test asserts.
+- `mode` (String) **Added in provider v0.31.0.** Requires a DataHub release that supports it; see the v0.31.0 release notes. Configuring it against an older instance fails with a clear error, and leaving it unset is always safe.
+
+Evaluation mode (`testInfo.status.mode`): `ACTIVE` evaluates the test on save and in scheduled runs, `INACTIVE` pauses it. **DataHub Cloud only**; OSS DataHub rejects the write. When unset the provider never sends or reads the mode, and a new test is active. Removing it from the configuration stops managing the mode; it does not reset it.
+- `schedule` (String) **Added in provider v0.31.0.** Requires a DataHub release that supports it; see the v0.31.0 release notes. Configuring it against an older instance fails with a clear error, and leaving it unset is always safe.
+
+Batch run schedule (`testInfo.schedule.interval`): `DAILY` runs the test in the nightly batch, `NONE` evaluates it only on demand. **DataHub Cloud only**; OSS DataHub rejects the write. When unset the provider never sends or reads the schedule, and DataHub's default (`DAILY`) applies. Removing it from the configuration stops managing the schedule; it does not reset it.
 - `test_id` (String) Unique id (URN suffix). If omitted, derived from `name` as `<sanitized-name>-<hash>`. Changing it forces a new resource.
 
 ### Read-Only

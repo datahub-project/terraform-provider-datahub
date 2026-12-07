@@ -7,7 +7,7 @@ Maintainer-facing. Records a decision that previously had no written trace at al
 The provider resolves `gms_url` and `gms_token` from exactly two places, in order:
 
 1. `gms_url` / `gms_token` in the provider configuration.
-2. `DATAHUB_GMS_URL` / `DATAHUB_GMS_TOKEN` in the environment.
+2. `DATAHUB_GMS_URL` / `DATAHUB_GMS_TOKEN` in the environment. When `DATAHUB_GMS_TOKEN` is unset or empty, the token is read from `DATAHUB_TOKEN` instead, so a pipeline that already exports the token under that name needs no second copy of it. `datahub-tf-extract` resolves the token the same way (`datahub.TokenFromEnv`).
 
 There is no third tier. If neither supplies a value, `Configure` fails with a diagnostic that explains the removal (`removedCLIConfigFallbackHint` in `internal/provider/provider.go`).
 

@@ -101,7 +101,7 @@ func runTargets(args []string) {
 func printUsage() {
 	fmt.Fprintf(os.Stderr, `datahub-tf-extract -- extracts DataHub resources to Terraform configuration
 
-Reads DATAHUB_GMS_URL and DATAHUB_GMS_TOKEN from the environment.
+Reads DATAHUB_GMS_URL and DATAHUB_GMS_TOKEN (or DATAHUB_TOKEN) from the environment.
 
 Commands:
   enumerate   Enumerate DataHub resources and generate Terraform configuration

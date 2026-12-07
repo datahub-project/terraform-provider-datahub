@@ -117,7 +117,7 @@ The provider needs to reach DataHub GMS.
 
 Common approaches:
 
-- Set `DATAHUB_GMS_URL` and `DATAHUB_GMS_TOKEN` environment variables.
+- Set `DATAHUB_GMS_URL` and `DATAHUB_GMS_TOKEN` environment variables. `DATAHUB_TOKEN` is read when `DATAHUB_GMS_TOKEN` is unset or empty.
 - Or configure them in the provider block.
 
 See `examples/runnable/provider-install-verification/` for a working development setup.

@@ -119,7 +119,8 @@ func (p *datahubProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 			},
 			"gms_token": schema.StringAttribute{
 				MarkdownDescription: "DataHub GMS token for authentication. " +
-					"If not set, the provider reads `DATAHUB_GMS_TOKEN` from the environment. " +
+					"If not set, the provider reads `DATAHUB_GMS_TOKEN` from the environment, and " +
+					"`DATAHUB_TOKEN` when `DATAHUB_GMS_TOKEN` is unset or empty. " +
 					"There is no further fallback -- see `gms_url`. Prefer supplying a short-lived " +
 					"token from a secrets manager or credential broker over a long-lived personal " +
 					"access token held in a variables file.",
@@ -258,7 +259,7 @@ func (p *datahubProvider) Configure(ctx context.Context, req provider.ConfigureR
 	// Default values to environment variables, but override
 	// with Terraform configuration value if set.
 	host := os.Getenv("DATAHUB_GMS_URL")
-	gmsToken := os.Getenv("DATAHUB_GMS_TOKEN")
+	gmsToken := datahub.TokenFromEnv()
 
 	if !config.GmsURL.IsNull() {
 		host = config.GmsURL.ValueString()
@@ -292,7 +293,7 @@ func (p *datahubProvider) Configure(ctx context.Context, req provider.ConfigureR
 			path.Root("gms_token"),
 			"Missing DataHub GMS Token (DATAHUB_GMS_TOKEN)",
 			"The provider cannot create the DataHub API client because no GMS token was supplied. "+
-				"Set gms_token in the provider configuration, or the DATAHUB_GMS_TOKEN environment variable."+
+				"Set gms_token in the provider configuration, or the DATAHUB_GMS_TOKEN (or DATAHUB_TOKEN) environment variable."+
 				removedCLIConfigFallbackHint,
 		)
 	}
