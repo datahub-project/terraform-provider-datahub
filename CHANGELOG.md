@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The new types exist only in DataHub Cloud's `TermRelationshipType` enum. Against open-source DataHub, or a Cloud release that predates them, configuring one fails at apply with an error naming the type and quoting the server's message, rather than the raw enum-coercion error. Nothing changes for configurations that use only `isA` and `hasA`, which work on every instance as before. One limitation applies on open-source DataHub: an `isRelatedTo` or `hasValue` edge written by YAML ingestion can be imported, but not destroyed, because the instance has no write path for the type. Destroying such a resource fails with instructions to run `terraform state rm`.
 
+- **`datahub-tf-extract targets` prints the import-target registry**, with `--json` for tooling: each importable resource type with its DataHub entity type, the attribute holding its URN, its import ID format, whether it can be enumerated, whether it is DataHub Cloud only, and its write-only attributes. Tools that build import blocks no longer need to hard-code each type's ID format.
+
+- **`datahub-tf-extract enumerate --urns-file FILE` limits the import to the listed URNs**, one per line. Listed URNs that match no enumerated resource are printed.
+
+- **`datahub-tf-extract enumerate --manifest` writes `manifest.json` next to `import.tf`**, listing each import block's address, URN, resource type, import ID and write-only attributes. Without the flag, `enumerate` writes the same files as before.
+
 ### Security
 
 - **The provider is now built with Go 1.27.4, which fixes GO-2026-6859 (CVE-2026-97054) in `net/http`.** The advisory is a crash in HTTP/1 *servers* that use `MaxBytesReader` or `MaxBytesHandler` while reading a request body concurrently with writing the response header. The provider is an HTTP client and uses neither, so there is no known practical exposure. `govulncheck` nonetheless reports the finding as reachable, because the advisory lists most of the `net/http` API as affected, and a released binary built from 1.27.3 carries the vulnerable standard library while one built from 1.27.4 does not. Nothing in the provider's own code changed.

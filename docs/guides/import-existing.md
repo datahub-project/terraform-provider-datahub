@@ -78,18 +78,32 @@ To limit the import to specific resource types:
 datahub-tf-extract enumerate --output ./import --types datahub_secret,datahub_connection
 ```
 
+To limit the import to specific entities, list their URNs in a file, one per line (blank lines and lines starting with `#` are ignored):
+
+```shell
+datahub-tf-extract enumerate --output ./import --urns-file urns.txt
+```
+
+Enumeration still runs, so a listed URN is imported only if it exists and its type can be enumerated. Listed URNs that match nothing are printed.
+
+Add `--manifest` to also write `manifest.json` next to `import.tf`. It lists each import block's address, URN, resource type, import ID and write-only attributes, plus any `--urns-file` entries that matched nothing (`unmatched_urns`), so tooling can map the blocks back to URNs without parsing HCL. The tool only replaces a `manifest.json` it wrote itself; if another file of that name is in the output directory, it stops before enumerating.
+
 To write `import.tf` only without running terraform (useful for inspecting URN enumeration):
 
 ```shell
 datahub-tf-extract enumerate --output ./import --skip-terraform
 ```
 
+#### Listing the import targets
+
+`datahub-tf-extract targets --json` prints every resource type the tool and the provider can import: its DataHub entity type, the attribute holding the URN, the import ID format (`{id}` is the URN without its `urn:li:<entity type>:` prefix, `{urn}` is the full URN, anything else is a composite of the named parts), whether it can be enumerated, whether it is DataHub Cloud only, and its write-only attributes. Use it to build import blocks from your own URN lists instead of hard-coding each type's ID format.
+
 #### What enumeration includes and excludes
 
 `enumerate` is deployment-wide: it discovers every instance of each supported type that the authenticated principal can see, not only the resources you (or one project) created. Two consequences are worth planning for:
 
 - **System objects are excluded automatically where they can be identified.** DataHub Cloud provisions internal ingestion sources (`datahub-gc`, `datahub-usage-reporting`, `semantic-anchor`, ...) and internal/OAuth connections; these are filtered out so you never adopt platform-managed objects into Terraform. Assertions are filtered the same way: only `NATIVE` (author-as-code) assertions are enumerated, and only of the type/sub-shape each resource models -- ingested `EXTERNAL` assertions (e.g. dbt or Great Expectations tests) and `INFERRED` smart/AI assertions are never enumerated, since they are owned by the system that produces them. Built-in ownership types (`__system__technical_owner`, `__system__business_owner`, ...) are excluded on the same grounds: DataHub reserves the `__system__` prefix and refuses to manage them, so enumerating them would fail the import rather than adopt anything.
-- **Shared instances surface other people's objects.** On a shared or multi-tenant instance, enumeration will also list tags, glossary terms, policies, users, etc. created by others or by the UI. Always start with `--skip-terraform` and review `import.tf`, narrow with `--types`, and delete any `import {}` blocks you do not want before generating config. Importing the whole deployment is rarely what you want. Note that once you narrow this way you generate config yourself (`terraform plan -generate-config-out`, as in the Manual path below), which skips the post-processing the full `enumerate` run performs -- the connection platform-block stub, `variables.tf`, and `IMPORT_README.md` are not written, so handle write-only attributes manually (see Manual path, Step 4).
+- **Shared instances surface other people's objects.** On a shared or multi-tenant instance, enumeration will also list tags, glossary terms, policies, users, etc. created by others or by the UI. Always start with `--skip-terraform` and review `import.tf`, narrow with `--types` or `--urns-file`, and delete any `import {}` blocks you do not want before generating config. Importing the whole deployment is rarely what you want. Note that once you narrow this way you generate config yourself (`terraform plan -generate-config-out`, as in the Manual path below), which skips the post-processing the full `enumerate` run performs -- the connection platform-block stub, `variables.tf`, and `IMPORT_README.md` are not written, so handle write-only attributes manually (see Manual path, Step 4).
 
 ### Step 2: fill in sensitive values
 

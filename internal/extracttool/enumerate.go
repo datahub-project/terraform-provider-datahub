@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/datahub-project/terraform-provider-datahub/internal/provider/importtarget"
@@ -46,6 +47,15 @@ type Options struct {
 
 	// SkipValidation skips the final terraform plan validation step.
 	SkipValidation bool
+
+	// URNsFile, when set, names a file of URNs (one per line) to restrict
+	// the import to. Enumeration still runs, so a URN is only imported when
+	// it exists and its type can be enumerated.
+	URNsFile string
+
+	// Manifest writes manifest.json beside import.tf. It is opt-in so that a
+	// run without it writes exactly the files earlier releases wrote.
+	Manifest bool
 }
 
 // typeSet parses a comma-separated type filter into a set. Empty means all types.
@@ -79,6 +89,25 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 
+	manifestPath := filepath.Join(opts.OutputDir, "manifest.json")
+	if opts.Manifest {
+		if err := checkManifestWritable(manifestPath); err != nil {
+			return err
+		}
+	}
+
+	var wanted map[string]bool
+	if opts.URNsFile != "" {
+		var err error
+		if wanted, err = readURNsFile(opts.URNsFile); err != nil {
+			return fmt.Errorf("reading --urns-file: %w", err)
+		}
+	}
+	wantedTypes := make(map[string]bool)
+	for u := range wanted {
+		wantedTypes[urnEntityType(u)] = true
+	}
+
 	// Resolve credentials.
 	gmsURL := opts.GmsURL
 	if gmsURL == "" {
@@ -107,11 +136,15 @@ func Run(ctx context.Context, opts Options) error {
 
 	// Enumerate URNs per target.
 	var results []enumResult
+	matched := make(map[string]bool)
 	totalImports := 0
 
 	fmt.Println("Enumerating:")
 	for _, t := range targets {
 		if allowed != nil && !allowed[t.ResourceTypeName] {
+			continue
+		}
+		if wanted != nil && t.EntityType != "" && !wantedTypes[t.EntityType] {
 			continue
 		}
 		if t.Enumerate == nil {
@@ -134,6 +167,9 @@ func Run(ctx context.Context, opts Options) error {
 		if dropped > 0 {
 			fmt.Printf("  %-40s (dropped %d duplicate URN(s) from enumeration)\n", t.ResourceTypeName, dropped)
 		}
+		if wanted != nil {
+			urns = selectURNs(urns, wanted, matched)
+		}
 
 		labels := uniqueLabels(urns)
 		fmt.Printf("  %-40s %d URNs\n", t.ResourceTypeName, len(urns))
@@ -144,6 +180,21 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 	fmt.Println()
+
+	var unmatched []string
+	for u := range wanted {
+		if !matched[u] {
+			unmatched = append(unmatched, u)
+		}
+	}
+	sort.Strings(unmatched)
+	if len(unmatched) > 0 {
+		fmt.Printf("%d URN(s) from --urns-file matched no enumerated resource:\n", len(unmatched))
+		for _, u := range unmatched {
+			fmt.Printf("  %s\n", u)
+		}
+		fmt.Println()
+	}
 
 	if totalImports == 0 {
 		fmt.Println("No resources found -- nothing to generate.")
@@ -161,7 +212,15 @@ func Run(ctx context.Context, opts Options) error {
 	if err := os.WriteFile(importTFPath, importTFContent, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", importTFPath, err)
 	}
-	fmt.Printf("Wrote %s (%d import blocks)\n\n", importTFPath, totalImports)
+	if opts.Manifest {
+		fmt.Printf("Wrote %s (%d import blocks)\n", importTFPath, totalImports)
+		if err := writeManifest(manifestPath, buildManifest(results, unmatched)); err != nil {
+			return fmt.Errorf("writing %s: %w", manifestPath, err)
+		}
+		fmt.Printf("Wrote %s\n\n", manifestPath)
+	} else {
+		fmt.Printf("Wrote %s (%d import blocks)\n\n", importTFPath, totalImports)
+	}
 
 	// Write .gitignore for terraform.tfvars.
 	gitignorePath := filepath.Join(opts.OutputDir, ".gitignore")
@@ -333,16 +392,31 @@ func buildImportTF(results []enumResult, version string) []byte {
 
 		for i, urn := range r.urns {
 			label := r.labels[i]
-			importID := urn
-			if r.target.IDFromURN != nil {
-				importID = r.target.IDFromURN(urn)
-			}
 			fmt.Fprintf(&b, "\nimport {\n")
 			fmt.Fprintf(&b, "  to = %s.%s\n", r.target.ResourceTypeName, label)
-			fmt.Fprintf(&b, "  id = %q\n", importID)
+			fmt.Fprintf(&b, "  id = %q\n", importID(r, urn))
 			fmt.Fprintf(&b, "}\n")
 		}
 	}
 
 	return b.Bytes()
+}
+
+func importID(r enumResult, urn string) string {
+	if r.target.IDFromURN != nil {
+		return r.target.IDFromURN(urn)
+	}
+	return urn
+}
+
+// selectURNs keeps the urns present in wanted, recording each in matched.
+func selectURNs(urns []string, wanted, matched map[string]bool) []string {
+	var out []string
+	for _, u := range urns {
+		if wanted[u] {
+			matched[u] = true
+			out = append(out, u)
+		}
+	}
+	return out
 }

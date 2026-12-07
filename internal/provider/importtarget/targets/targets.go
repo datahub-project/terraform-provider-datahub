@@ -53,8 +53,10 @@ func init() {
 		Enumerate: func(ctx context.Context, c *datahub.Client) ([]string, error) {
 			return c.ListIngestionSourceURNs(ctx)
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubIngestionSource:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubIngestionSource:") },
+		OSSCompatible:  true,
+		EntityType:     "dataHubIngestionSource",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -82,8 +84,24 @@ func init() {
 			}
 			return filtered, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubConnection:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubConnection:") },
+		OSSCompatible:  true,
+		EntityType:     "dataHubConnection",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
+		WriteOnlyAttributes: []string{
+			"bigquery.private_key_json_wo",
+			"databricks.auth_type", "databricks.client_id_wo", "databricks.client_secret_wo",
+			"databricks.personal_access_token_wo", "databricks.warehouse_id", "databricks.workspace_url",
+			"dataplex.private_key_json_wo",
+			"raw_config.config_json_wo", "raw_config.platform_urn_suffix",
+			"redshift.database", "redshift.host_port", "redshift.password_wo", "redshift.username",
+			"snowflake.account_id", "snowflake.auth_type", "snowflake.password_wo",
+			"snowflake.private_key_passphrase_wo", "snowflake.private_key_wo", "snowflake.role",
+			"snowflake.username", "snowflake.warehouse",
+			"unity_catalog.auth_type", "unity_catalog.client_id_wo", "unity_catalog.client_secret_wo",
+			"unity_catalog.personal_access_token_wo", "unity_catalog.warehouse_id", "unity_catalog.workspace_url",
+		},
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -96,8 +114,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:domain:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:domain:") },
+		OSSCompatible:  true,
+		EntityType:     "domain",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -110,8 +131,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:tag:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:tag:") },
+		OSSCompatible:  true,
+		EntityType:     "tag",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -124,8 +148,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:glossaryNode:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:glossaryNode:") },
+		OSSCompatible:  true,
+		EntityType:     "glossaryNode",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -138,8 +165,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:glossaryTerm:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:glossaryTerm:") },
+		OSSCompatible:  true,
+		EntityType:     "glossaryTerm",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -152,8 +182,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:structuredProperty:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:structuredProperty:") },
+		OSSCompatible:  true,
+		EntityType:     "structuredProperty",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -166,8 +199,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataProduct:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataProduct:") },
+		OSSCompatible:  true,
+		EntityType:     "dataProduct",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// Data contracts (dataContract) are OSS+Cloud, enumerated via
@@ -183,8 +219,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataContract:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataContract:") },
+		OSSCompatible:  true,
+		EntityType:     "dataContract",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// Forms (form) are OSS+Cloud, enumerated via searchAcrossEntities. The
@@ -199,8 +238,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:form:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:form:") },
+		OSSCompatible:  true,
+		EntityType:     "form",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -242,8 +284,11 @@ func init() {
 			}
 			return filtered, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:ownershipType:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:ownershipType:") },
+		OSSCompatible:  true,
+		EntityType:     "ownershipType",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// Page modules have no list data source yet, so bulk import cannot
@@ -254,6 +299,9 @@ func init() {
 		Enumerate:        nil,
 		IDFromURN:        func(urn string) string { return strings.TrimPrefix(urn, datahub.PageModuleURNPrefix) },
 		OSSCompatible:    true,
+		EntityType:       "dataHubPageModule",
+		URNAttribute:     "urn",
+		ImportIDFormat:   importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -261,6 +309,9 @@ func init() {
 		Enumerate:        nil,
 		IDFromURN:        func(urn string) string { return strings.TrimPrefix(urn, datahub.PageTemplateURNPrefix) },
 		OSSCompatible:    true,
+		EntityType:       "dataHubPageTemplate",
+		URNAttribute:     "urn",
+		ImportIDFormat:   importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -273,8 +324,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubPolicy:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubPolicy:") },
+		OSSCompatible:  true,
+		EntityType:     "dataHubPolicy",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -287,8 +341,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpGroup:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpGroup:") },
+		OSSCompatible:  true,
+		EntityType:     "corpGroup",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -301,8 +358,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpuser:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpuser:") },
+		OSSCompatible:  true,
+		EntityType:     "corpuser",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// Custom assertions are OSS-compatible and support enumeration for bulk
@@ -320,8 +380,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return urn },
+		OSSCompatible:  true,
+		EntityType:     "assertion",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURN,
 	})
 
 	// --- Cloud-only, no auto-enumeration (import by explicit URN) ---
@@ -342,8 +405,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return urn },
+		OSSCompatible:  false,
+		EntityType:     "assertion",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURN,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -356,8 +422,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return urn },
+		OSSCompatible:  false,
+		EntityType:     "assertion",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURN,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -370,8 +439,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return urn },
+		OSSCompatible:  false,
+		EntityType:     "assertion",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURN,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -384,8 +456,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return urn },
+		OSSCompatible:  false,
+		EntityType:     "assertion",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURN,
 	})
 
 	importtarget.Register(importtarget.Target{
@@ -398,8 +473,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return urn },
+		OSSCompatible:  false,
+		EntityType:     "assertion",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURN,
 	})
 
 	// Action pipelines (dataHubAction) are Cloud-only and enumerable via
@@ -417,8 +495,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubAction:") },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubAction:") },
+		OSSCompatible:  false,
+		EntityType:     "dataHubAction",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// Assertion assignment rules (assertionAssignmentRule) are Cloud-only and
@@ -436,8 +517,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:assertionAssignmentRule:") },
-		OSSCompatible: false,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:assertionAssignmentRule:") },
+		OSSCompatible:  false,
+		EntityType:     "assertionAssignmentRule",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// Metadata tests (the `test` entity) exist on OSS and Cloud and are
@@ -455,8 +539,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:test:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:test:") },
+		OSSCompatible:  true,
+		EntityType:     "test",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// OAuth authorization servers are Cloud-only, enumerable via
@@ -475,8 +562,12 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:oauthAuthorizationServer:") },
-		OSSCompatible: false,
+		IDFromURN:           func(urn string) string { return strings.TrimPrefix(urn, "urn:li:oauthAuthorizationServer:") },
+		OSSCompatible:       false,
+		EntityType:          "oauthAuthorizationServer",
+		URNAttribute:        "urn",
+		ImportIDFormat:      importtarget.ImportIDURNSuffix,
+		WriteOnlyAttributes: []string{"client_secret_wo"},
 	})
 
 	// Remote executor pools are Cloud-only with no list API reachable via OSS
@@ -487,6 +578,9 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          func(urn string) string { return strings.TrimPrefix(urn, "urn:li:dataHubRemoteExecutorPool:") },
 		OSSCompatible:      false,
+		EntityType:         "dataHubRemoteExecutorPool",
+		URNAttribute:       "urn",
+		ImportIDFormat:     importtarget.ImportIDURNSuffix,
 	})
 
 	// Organization display preferences are a Cloud-only singleton. Enumeration
@@ -501,6 +595,9 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          func(urn string) string { return urn },
 		OSSCompatible:      false,
+		EntityType:         "globalSettings",
+		URNAttribute:       "urn",
+		ImportIDFormat:     importtarget.ImportIDURN,
 	})
 
 	// --- Relationship / composite resources: no single-URN import identity ---
@@ -513,6 +610,7 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          nil,
 		OSSCompatible:      true,
+		ImportIDFormat:     "{group_urn}|{user_urn}",
 	})
 
 	// datahub_role_assignment identifies a (role, actor) pair, so the
@@ -523,6 +621,8 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          nil,
 		OSSCompatible:      true,
+		URNAttribute:       "actor_urn",
+		ImportIDFormat:     importtarget.ImportIDURN,
 	})
 
 	// datahub_structured_property_assignment identifies an (entity, property)
@@ -534,6 +634,7 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          nil,
 		OSSCompatible:      true,
+		ImportIDFormat:     "{entity_urn}|{structured_property_urn}",
 	})
 
 	// datahub_entity_ownership identifies one entity's owner set, so it imports
@@ -549,6 +650,8 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          nil,
 		OSSCompatible:      true,
+		URNAttribute:       "entity_urn",
+		ImportIDFormat:     importtarget.ImportIDURN,
 	})
 
 	// datahub_glossary_term_relationship identifies a (term, type, related term)
@@ -560,16 +663,21 @@ func init() {
 		Enumerate:          nil,
 		IDFromURN:          nil,
 		OSSCompatible:      true,
+		ImportIDFormat:     "{term_urn}|{relationship_type}|{related_term_urn}",
 	})
 
 	// datahub_local_user_login manages native credentials for a corp user; it
 	// has no list API of its own and imports by the user's URN.
 	importtarget.Register(importtarget.Target{
-		ResourceTypeName:   "datahub_local_user_login",
-		DataSourceTypeName: "",
-		Enumerate:          nil,
-		IDFromURN:          func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpuser:") },
-		OSSCompatible:      true,
+		ResourceTypeName:    "datahub_local_user_login",
+		DataSourceTypeName:  "",
+		Enumerate:           nil,
+		IDFromURN:           func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpuser:") },
+		OSSCompatible:       true,
+		EntityType:          "corpuser",
+		URNAttribute:        "user_urn",
+		ImportIDFormat:      importtarget.ImportIDURNSuffix,
+		WriteOnlyAttributes: []string{"initial_password"},
 	})
 
 	// Service accounts are corpUsers carrying the SERVICE_ACCOUNT subtype;
@@ -586,8 +694,11 @@ func init() {
 			}
 			return urns, nil
 		},
-		IDFromURN:     func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpuser:") },
-		OSSCompatible: true,
+		IDFromURN:      func(urn string) string { return strings.TrimPrefix(urn, "urn:li:corpuser:") },
+		OSSCompatible:  true,
+		EntityType:     "corpuser",
+		URNAttribute:   "urn",
+		ImportIDFormat: importtarget.ImportIDURNSuffix,
 	})
 
 	// --- Required+WriteOnly: must be registered LAST (see ordering note above) ---
@@ -600,7 +711,11 @@ func init() {
 		},
 		// ImportState accepts both the full URN and the bare name; pass the full
 		// URN so the provider can validate the prefix.
-		IDFromURN:     func(urn string) string { return urn },
-		OSSCompatible: true,
+		IDFromURN:           func(urn string) string { return urn },
+		OSSCompatible:       true,
+		EntityType:          "dataHubSecret",
+		URNAttribute:        "urn",
+		ImportIDFormat:      importtarget.ImportIDURN,
+		WriteOnlyAttributes: []string{"value"},
 	})
 }

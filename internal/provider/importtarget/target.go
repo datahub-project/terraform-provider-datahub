@@ -49,7 +49,33 @@ type Target struct {
 
 	// OSSCompatible is false for Cloud-only resources and data sources.
 	OSSCompatible bool
+
+	// EntityType is the DataHub entity type as it appears in the URN
+	// (urn:li:<EntityType>:...) of the entity the resource is imported by.
+	// Empty when the import ID is a composite of several URNs or the
+	// resource accepts URNs of more than one entity type.
+	EntityType string
+
+	// URNAttribute is the resource attribute that holds the URN the import ID
+	// is built from. Empty for composite identities, and for resources that
+	// keep only the bare id in state.
+	URNAttribute string
+
+	// ImportIDFormat describes the ID ImportState accepts: ImportIDURNSuffix,
+	// ImportIDURN, or a template naming each part of a composite ID.
+	ImportIDFormat string
+
+	// WriteOnlyAttributes lists the resource's WriteOnly attributes as dotted
+	// paths. Their values never reach state, so an import cannot recover them.
+	WriteOnlyAttributes []string
 }
+
+const (
+	// ImportIDURNSuffix is the URN with its "urn:li:<EntityType>:" prefix removed.
+	ImportIDURNSuffix = "{id}"
+	// ImportIDURN is the full URN.
+	ImportIDURN = "{urn}"
+)
 
 var registry []Target
 

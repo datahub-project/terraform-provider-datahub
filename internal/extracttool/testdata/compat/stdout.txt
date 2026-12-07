@@ -1,0 +1,11 @@
+Connected as urn:li:corpuser:testuser
+
+Enumerating:
+  datahub_ingestion_source                 1 URNs
+  datahub_connection                       1 URNs
+  datahub_tag                              1 URNs
+  datahub_remote_executor_pool             (no enumerator, skipped -- supply URNs manually)
+  datahub_secret                           1 URNs
+
+Wrote <OUTPUT>/import.tf (4 import blocks)
+
