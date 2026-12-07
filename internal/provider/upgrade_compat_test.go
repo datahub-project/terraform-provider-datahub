@@ -33,3 +33,9 @@ func TestAcc_MetadataTest_UpgradeFromLastRelease(t *testing.T) {
 		return datahubtesting.MetadataTestUpgradeConfig(tg.Name("tfprovider-mdtest-upgrade"))
 	})
 }
+
+func TestAcc_LabelTargets_UpgradeFromLastRelease(t *testing.T) {
+	upgradeFromLastRelease(t, func(tg *datahubtesting.Target) string {
+		return datahubtesting.LabelTargetsUpgradeConfig(tg.Name("tfprovider-labels-upgrade"))
+	})
+}

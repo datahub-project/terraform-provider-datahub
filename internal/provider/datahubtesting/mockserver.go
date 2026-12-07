@@ -89,6 +89,8 @@ type mockServer struct {
 	// globalTags holds the full globalTags list per entity URN, written via
 	// the OpenAPI v3 collection endpoints (whole-aspect replace semantics).
 	globalTags map[string][]string
+	// entityTerms holds the glossaryTerms aspect's term URNs per entity URN.
+	entityTerms map[string][]string
 	// entityOwners holds the ownership aspect's owners array per target entity
 	// URN. Distinct from ownershipTypes (which holds ownership type DEFINITIONS):
 	// this is who owns what, under which of those types.
@@ -182,6 +184,7 @@ func NewServer(t *testing.T) *httptest.Server {
 		structuredProperties:  make(map[string]mockStructuredProperty),
 		entityStructuredProps: make(map[string]map[string][]spMockValue),
 		globalTags:            make(map[string][]string),
+		entityTerms:           make(map[string][]string),
 		entityOwners:          make(map[string][]mockOwnerEdge),
 		ownershipTypes:        make(map[string]mockOwnershipType),
 		pageModules:           make(map[string]mockPageModule),
@@ -346,6 +349,14 @@ func (s *mockServer) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 		s.handleSetTagColor(w, req.Variables)
 	case strings.Contains(q, "deleteTag"):
 		s.handleDeleteTag(w, req.Variables)
+	case strings.Contains(q, "batchAddTags("):
+		s.handleChangeLabels(w, req.Variables, "batchAddTags")
+	case strings.Contains(q, "batchRemoveTags("):
+		s.handleChangeLabels(w, req.Variables, "batchRemoveTags")
+	case strings.Contains(q, "batchAddTerms("):
+		s.handleChangeLabels(w, req.Variables, "batchAddTerms")
+	case strings.Contains(q, "batchRemoveTerms("):
+		s.handleChangeLabels(w, req.Variables, "batchRemoveTerms")
 	case strings.Contains(q, "batchAddOwners"):
 		s.handleBatchAddOwners(w, req.Variables)
 	case strings.Contains(q, "removeOwner"):

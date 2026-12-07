@@ -169,6 +169,9 @@ func (s *mockServer) handleDataProductItem(w http.ResponseWriter, r *http.Reques
 	if aspect := s.globalTagsAspect(dp.URN); aspect != nil {
 		entity["globalTags"] = aspect
 	}
+	if aspect := s.glossaryTermsAspect(dp.URN); aspect != nil {
+		entity["glossaryTerms"] = aspect
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(entity)

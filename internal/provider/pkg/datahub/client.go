@@ -29,7 +29,7 @@ type Client struct {
 	httpClient     *http.Client
 	cachedIdentity *MeIdentity
 
-	// The three keyed mutexes below guard GraphQL mutations that
+	// The keyed mutexes below guard GraphQL mutations that
 	// read-modify-write an aspect inside the server, which no client-side
 	// precondition can reach. Writes this client makes itself against the
 	// OpenAPI v3 aspect endpoint need no mutex: they go through writeAspects,
@@ -56,6 +56,10 @@ type Client struct {
 	// plugins in the singleton); future AI-plugin and settings writes must
 	// take the same lock.
 	globalSettingsLocks keyedMutex
+	// labelLocks serializes batchAdd/batchRemove Tags and Terms per aspect and
+	// entity URN: the resolvers read-modify-write globalTags and glossaryTerms
+	// inside the server, unlocked. See lockEntityLabels.
+	labelLocks keyedMutex
 }
 
 // NewClient creates a new Datahub API client.

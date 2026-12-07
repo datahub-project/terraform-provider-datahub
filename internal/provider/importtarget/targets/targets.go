@@ -654,6 +654,24 @@ func init() {
 		ImportIDFormat:     importtarget.ImportIDURN,
 	})
 
+	// datahub_entity_tags and datahub_entity_glossary_terms import by the
+	// target entity's URN, like datahub_entity_ownership, and are not
+	// enumerated for the same reason: an entity carrying only UI-assigned
+	// labels should not be swept into Terraform management.
+	importtarget.Register(importtarget.Target{
+		ResourceTypeName: "datahub_entity_tags",
+		OSSCompatible:    true,
+		URNAttribute:     "entity_urn",
+		ImportIDFormat:   importtarget.ImportIDURN,
+	})
+
+	importtarget.Register(importtarget.Target{
+		ResourceTypeName: "datahub_entity_glossary_terms",
+		OSSCompatible:    true,
+		URNAttribute:     "entity_urn",
+		ImportIDFormat:   importtarget.ImportIDURN,
+	})
+
 	// datahub_glossary_term_relationship identifies a (term, type, related term)
 	// edge, not a single URN, so IDFromURN does not apply and there is no
 	// enumeration data source. OSS-compatible (add/removeRelatedTerms).

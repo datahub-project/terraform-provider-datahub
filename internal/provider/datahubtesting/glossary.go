@@ -247,6 +247,9 @@ func (s *mockServer) handleGlossaryNodeItem(w http.ResponseWriter, r *http.Reque
 	if aspect := s.ownershipAspect(n.URN); aspect != nil {
 		entity["ownership"] = aspect
 	}
+	if aspect := s.globalTagsAspect(n.URN); aspect != nil {
+		entity["globalTags"] = aspect
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(entity)
@@ -405,6 +408,9 @@ func (s *mockServer) handleGlossaryTermItem(w http.ResponseWriter, r *http.Reque
 	}
 	if aspect := s.ownershipAspect(t.URN); aspect != nil {
 		entity["ownership"] = aspect
+	}
+	if aspect := s.globalTagsAspect(t.URN); aspect != nil {
+		entity["globalTags"] = aspect
 	}
 
 	w.Header().Set("Content-Type", "application/json")
